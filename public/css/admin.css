@@ -186,6 +186,11 @@ button, input, textarea, select { font-family: inherit; }
 .btn-lime:hover { background: #000000; color: #ffffff; }
 .btn-outline { background: var(--white); color: var(--ink); border-color: var(--border); }
 .btn-outline:hover { border-color: var(--ink); }
+.btn-outline:active, .close-x:active, .profile-pill:active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
 .btn-danger { background: #fef3f2; color: #b42318; border-color: #fecdca; }
 .btn-danger:hover { background: #fee4e2; }
 .btn-sm { padding: 7px 13px; font-size: 10px; }

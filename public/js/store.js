@@ -175,6 +175,15 @@ function initChromeEffects() {
   window.addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
+  // Flash couleur à chaque appui sur un bouton gris/neutre
+  document.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('.dock-btn, .stage-arrow-btn, .size-btn, .direct-pill, .nav-cart-btn, .sheet-close, .qty-stepper button, .cart-qty-mini button');
+    if (!btn || btn.disabled) return;
+    btn.classList.add('is-pressed');
+    clearTimeout(btn._pressTimer);
+    btn._pressTimer = setTimeout(() => btn.classList.remove('is-pressed'), 320);
+  });
+
   // Burger menu mobile
   const burger = $('#burger-btn');
   const menu = $('#mobile-menu');

@@ -6,6 +6,7 @@
   --ink-deep: #000000;
   --muted: #595959;
   --lime: #000000;
+  --btn-accent: #2563eb;
   --accent-on-dark: #ffffff;
   --border: rgba(0, 0, 0, 0.14);
   --border-soft: rgba(0, 0, 0, 0.08);
@@ -813,10 +814,33 @@ img {
   transition: background 0.3s var(--ease-smooth), color 0.3s;
 }
 .dock-btn:hover { background: rgba(25, 25, 21, 0.07); }
-.dock-btn.is-active {
-  background: #000000;
+.dock-btn.is-active,
+.dock-btn:active,
+.dock-btn.is-pressed {
+  background: var(--btn-accent);
   color: #ffffff;
   font-weight: 500;
+}
+
+/* Couleur dynamique à l'appui sur tous les boutons gris / neutres */
+.stage-arrow-btn:active,
+.stage-arrow-btn.is-pressed,
+.size-btn.is-active,
+.size-btn:active,
+.size-btn.is-pressed,
+.direct-pill:not(.direct-pill-dark):active,
+.direct-pill:not(.direct-pill-dark).is-pressed,
+.nav-cart-btn:active,
+.nav-cart-btn.is-pressed,
+.sheet-close:active,
+.sheet-close.is-pressed,
+.qty-stepper button:active,
+.qty-stepper button.is-pressed,
+.cart-qty-mini button:active,
+.cart-qty-mini button.is-pressed {
+  background: var(--btn-accent) !important;
+  border-color: var(--btn-accent) !important;
+  color: #ffffff !important;
 }
 
 /* 7. MANIFESTE NOIR & BLANC EN 2 COLONNES */
