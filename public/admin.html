@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Administration — DRIP ZONE 221</title>
+  <link rel="icon" type="image/png" href="/img/logo-dripzone221.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/admin.css" />
+</head>
+<body>
+  <div class="admin-shell">
+    <!-- BARRE LATÉRALE FIXE NOIRE DÉGRADÉE (238px) -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <img src="/img/logo-dripzone221.png" alt="DRIP ZONE 221" class="brand-logo-img" style="width:36px;height:36px" />
+        <div>
+          <strong>DRIP ZONE 221</strong>
+          <small>ADMIN · DAKAR</small>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Menu administration">
+        <button type="button" class="nav-tab is-active" data-tab="dashboard"><span>Tableau de bord</span></button>
+        <button type="button" class="nav-tab" data-tab="orders"><span>Commandes</span><span id="badge-orders" class="nav-badge" hidden>0</span></button>
+        <button type="button" class="nav-tab" data-tab="products"><span>Produits</span></button>
+        <button type="button" class="nav-tab" data-tab="messages"><span>Messages</span><span id="badge-messages" class="nav-badge" hidden>0</span></button>
+        <button type="button" class="nav-tab" data-tab="customers"><span>Clients</span></button>
+        <button type="button" class="nav-tab" data-tab="emails"><span>Emails &amp; Gmail</span></button>
+        <button type="button" class="nav-tab" data-tab="settings"><span>Paramètres</span></button>
+        <button type="button" class="nav-tab" data-tab="users"><span>Accès &amp; rôles</span></button>
+        <button type="button" class="nav-tab" data-tab="audit"><span>Journal d’activité</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="db-status">
+          <span class="pulse-dot"></span>
+          <span>Base de données connectée</span>
+        </div>
+        <button type="button" id="sidebar-logout-btn" class="sidebar-logout">DÉCONNEXION</button>
+      </div>
+    </aside>
+
+    <!-- CONTENU PRINCIPAL -->
+    <div class="admin-main">
+      <!-- TOPBAR COLLANTE TRANSLUCIDE 72px -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="mobile-sidebar-btn" class="btn-pill btn-outline btn-sm mobile-sidebar-btn">☰</button>
+          <span class="mono-label" style="color:var(--muted)">DRIP ZONE 221 /</span>
+          <span id="breadcrumb" class="breadcrumb">Tableau de bord</span>
+        </div>
+        <div class="topbar-right">
+          <a href="/" target="_blank" rel="noopener noreferrer" class="btn-pill btn-outline btn-sm">Voir la boutique ↗</a>
+          <button type="button" id="profile-pill-btn" class="profile-pill" title="Changer mon mot de passe">
+            <span id="profile-avatar" class="profile-avatar">DZ</span>
+            <span id="profile-email">owele60@gmail.com</span>
+          </button>
+          <button type="button" id="topbar-logout-btn" class="btn-pill btn-dark btn-sm">Déconnexion</button>
+        </div>
+      </header>
+
+      <main id="admin-view" class="admin-content">
+        <!-- Rendu dynamique par admin.js -->
+      </main>
+    </div>
+  </div>
+
+  <!-- MODALE GÉNÉRIQUE -->
+  <div id="admin-modal" class="modal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modal-title">Détails</h3>
+        <button type="button" id="modal-close" class="close-x" aria-label="Fermer">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="admin-toast" class="admin-toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

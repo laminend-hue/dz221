@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DRIP ZONE 221 — Maison de Luxe · Dakar, Sénégal</title>
+  <link rel="icon" type="image/png" href="/img/logo-dripzone221.png" />
+  <meta name="description" content="DRIP ZONE 221 — Maison de Luxe à Dakar, Sénégal. Vêtements architecturaux, Sneakers sculptées et Accessoires d'exception." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Grain argentique fixe -->
+  <div class="grain-overlay" aria-hidden="true"></div>
+  <!-- Curseur personnalisé desktop -->
+  <div id="custom-cursor" class="custom-cursor" aria-hidden="true"></div>
+  <!-- Flash lumineux au changement de catégorie -->
+  <div id="transition-wash" class="transition-wash" aria-hidden="true"></div>
+
+  <!-- 1. FILM D'OUVERTURE PLEIN ÉCRAN -->
+  <div id="intro-film" class="intro-film" role="dialog" aria-label="Film d'ouverture DRIP ZONE 221">
+    <video id="intro-video" class="intro-video" src="/media/intro.mp4" muted playsinline preload="auto"></video>
+    <button id="skip-intro" class="skip-intro-btn" type="button">PASSER L’INTRO ↗</button>
+  </div>
+
+  <!-- 2. ÉCRAN DE CHARGEMENT LUMINEUX -->
+  <div id="loader" class="loader" aria-live="polite">
+    <div class="loader-halo" aria-hidden="true"></div>
+    <div class="loader-inner">
+      <div class="brand-emblem loader-emblem">
+        <img src="/img/logo-dripzone221.png" alt="DRIP ZONE 221" class="brand-logo-img" />
+      </div>
+      <div id="loader-letters" class="loader-letters" aria-label="DRIP ZONE 221"></div>
+      <div class="loader-meta">
+        <span class="mono-label">DAKAR · DEPUIS 2026</span>
+        <span id="loader-pct" class="mono-label">0 %</span>
+      </div>
+      <div class="loader-bar-track">
+        <div id="loader-bar" class="loader-bar-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. NAVIGATION FIXE -->
+  <header id="site-nav" class="site-nav">
+    <div class="nav-left">
+      <a href="#hero" class="nav-brand">
+        <span class="brand-emblem nav-emblem">
+          <img src="/img/logo-dripzone221.png" alt="DRIP ZONE 221" class="brand-logo-img" />
+        </span>
+        <span class="nav-brand-text" id="nav-brand-name">DRIP ZONE 221</span>
+      </a>
+    </div>
+
+    <nav class="nav-links" aria-label="Navigation principale">
+      <a href="#collection">Collections</a>
+      <a href="#univers">Notre univers</a>
+      <a href="#contact">Contact</a>
+    </nav>
+
+    <div class="nav-right">
+      <span class="nav-city mono-label" id="nav-city">Dakar, Sénégal</span>
+      <button id="open-cart-btn" class="nav-cart-btn" type="button">
+        <span>Panier</span>
+        <span id="nav-cart-count" class="cart-count">(0)</span>
+      </button>
+      <button id="burger-btn" class="burger-btn" type="button" aria-label="Menu" aria-expanded="false">
+        <span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Menu mobile -->
+  <div id="mobile-menu" class="mobile-menu" aria-hidden="true">
+    <nav class="mobile-menu-links">
+      <a href="#collection" class="mobile-nav-link">Collections</a>
+      <a href="#univers" class="mobile-nav-link">Notre univers</a>
+      <a href="#contact" class="mobile-nav-link">Contact</a>
+      <button id="mobile-cart-btn" class="mobile-cart-trigger" type="button">Voir le panier</button>
+    </nav>
+    <div class="mobile-menu-foot mono-label">DRIP ZONE 221 · DAKAR, SÉNÉGAL</div>
+  </div>
+
+  <!-- 4. SECTION HERO PLEIN ÉCRAN -->
+  <main>
+    <section id="hero" class="hero">
+      <div class="hero-bg-wrap">
+        <img src="/img/hero-editorial.jpg" alt="DRIP ZONE 221 Campagne Dakar" class="hero-bg" id="hero-bg" />
+        <div class="hero-scrim"></div>
+      </div>
+
+      <div class="hero-content">
+        <p class="hero-kicker mono-label" id="hero-kicker">DAKAR · MAISON DE LUXE · DEPUIS 2026</p>
+        <h1 class="hero-title" id="hero-title" aria-label="DRIP ZONE 221"></h1>
+        <p class="hero-subtitle" id="hero-subtitle">
+          Silhouettes architecturales, matières nobles et sneakers sculptées. Le nouveau luxe urbain né à Dakar.
+        </p>
+        <a href="#collection" class="hero-cta" id="hero-cta">
+          <span id="hero-cta-label">EXPLORER LA COLLECTION</span>
+          <span class="cta-arrow">↗</span>
+        </a>
+      </div>
+
+      <div class="hero-bottom-left mono-label" id="hero-index">01 — 04 / NOUVELLE SAISON</div>
+      <div class="hero-bottom-right" aria-hidden="true">
+        <span class="scroll-vertical mono-label">DÉFILER POUR EXPLORER</span>
+        <span class="scroll-line"></span>
+      </div>
+    </section>
+
+    <!-- 5. BANDEAU MARQUEE INFINI -->
+    <div class="marquee-wrap" aria-hidden="true">
+      <div class="marquee-track">
+        <div class="marquee-group">
+          <span>DRIP ZONE 221</span><span class="star">✳</span>
+          <span>MAISON DE LUXE · DAKAR</span><span class="star">✳</span>
+          <span>VÊTEMENTS · SNEAKERS · ACCESSOIRES</span><span class="star">✳</span>
+          <span>ÉDITION 2026</span><span class="star">✳</span>
+          <span>LIVRAISON PRIVÉE DAKAR & SÉNÉGAL</span><span class="star">✳</span>
+        </div>
+        <div class="marquee-group" aria-hidden="true">
+          <span>DRIP ZONE 221</span><span class="star">✳</span>
+          <span>MAISON DE LUXE · DAKAR</span><span class="star">✳</span>
+          <span>VÊTEMENTS · SNEAKERS · ACCESSOIRES</span><span class="star">✳</span>
+          <span>ÉDITION 2026</span><span class="star">✳</span>
+          <span>LIVRAISON PRIVÉE DAKAR & SÉNÉGAL</span><span class="star">✳</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. SECTION PRODUITS : CARROUSEL 3D DIAGONAL SANS CADRE + ROULETTE -->
+    <section id="collection" class="collection-section">
+      <div class="stage-shell">
+        <!-- Bloc infos flottant en haut à gauche -->
+        <div id="stage-info" class="stage-info">
+          <div class="stage-badges">
+            <span id="stage-cat-badge" class="mono-label stage-cat">VÊTEMENTS</span>
+            <span id="stage-promo-badge" class="promo-pill" hidden>PROMO</span>
+          </div>
+          <h2 id="stage-product-name" class="stage-product-name">CHARGEMENT…</h2>
+          <div class="stage-price-row">
+            <span id="stage-price" class="stage-price">— FCFA</span>
+            <span id="stage-compare-price" class="stage-compare-price" hidden></span>
+          </div>
+          <button id="stage-open-btn" class="stage-open-btn" type="button">VOIR LA PIÈCE ↗</button>
+        </div>
+
+        <!-- Scène 3D diagonale sans cadre -->
+        <div id="stage-3d" class="stage-3d" tabindex="0" aria-label="Carrousel 3D des pièces de la collection">
+          <!-- Injecté par store.js -->
+        </div>
+
+        <!-- Contrôles bas : compteur + roulette moletée métallique -->
+        <div class="stage-controls">
+          <div class="stage-counter mono-label" id="stage-counter">01 / 09</div>
+
+          <div class="roller-cluster">
+            <button id="prev-btn" class="stage-arrow-btn" type="button" aria-label="Pièce précédente">‹</button>
+            <div id="roller-wheel" class="roller-wheel" role="slider" aria-label="Roulette de navigation 3D" tabindex="0">
+              <div class="roller-grooves"></div>
+              <div class="roller-glint"></div>
+            </div>
+            <button id="next-btn" class="stage-arrow-btn" type="button" aria-label="Pièce suivante">›</button>
+          </div>
+
+          <div class="stage-hint mono-label">GLISSER · MOLETTE · FLÈCHES</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. SECTION MANIFESTE SOMBRE -->
+    <section id="manifeste" class="manifesto-section">
+      <div class="manifesto-bg-wrap">
+        <img src="/img/manifeste-editorial.jpg" alt="Manifeste DRIP ZONE 221" class="manifesto-bg" loading="lazy" />
+        <div class="manifesto-scrim"></div>
+      </div>
+      <div class="manifesto-inner">
+        <p class="mono-label manifesto-kicker" id="manifesto-kicker">MANIFESTE · 221</p>
+        <h2 class="manifesto-title" id="manifesto-title">L’architecture du silence, taillée pour la rue.</h2>
+        <p class="manifesto-body" id="manifesto-body">
+          Chez DRIP ZONE 221, chaque couture est une ligne de force. Nous unissons la précision du tailoring contemporain à l’énergie solaire de Dakar pour créer des pièces intemporelles, produites en séries maîtrisées.
+        </p>
+      </div>
+    </section>
+
+    <!-- 8. SECTION HISTOIRE 2 COLONNES + PARALLAXE -->
+    <section id="univers" class="story-section">
+      <div class="story-grid">
+        <div class="story-media-col">
+          <div class="story-image-frame">
+            <img src="/img/histoire-editorial.jpg" alt="Atelier DRIP ZONE 221 Dakar" id="story-parallax-img" class="story-img" loading="lazy" />
+            <span class="story-tag mono-label" id="story-tag">ATELIER DAKAR · 14°41′N 17°26′O</span>
+          </div>
+        </div>
+        <div class="story-text-col">
+          <p class="mono-label story-kicker" id="story-kicker">NOTRE UNIVERS · ATELIER DAKAR</p>
+          <h2 class="story-title" id="story-title">Né sous la lumière de l’Atlantique, pensé pour durer.</h2>
+          <p class="story-body" id="story-body">
+            Fondée en 2026 à Dakar, la maison DRIP ZONE 221 puise son vocabulaire dans les volumes bruts, les matières denses — coton 520 gsm, cuir pleine fleur, acétate sculpté — et une exigence absolue du détail.
+          </p>
+          <div class="story-specs">
+            <div class="spec-item">
+              <span class="mono-label">MATIÈRES</span>
+              <strong>Coton 520G · Cuir Italien · Acétate</strong>
+            </div>
+            <div class="spec-item">
+              <span class="mono-label">CONCIERGERIE</span>
+              <strong>Livraison express Dakar & Sénégal</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. SECTION CONTACT -->
+    <section id="contact" class="contact-section">
+      <div class="contact-grid">
+        <div class="contact-info">
+          <p class="mono-label">CONCIERGERIE PRIVÉE</p>
+          <h2 class="contact-title">Parlons de votre prochaine pièce.</h2>
+          <p class="contact-lead">
+            Demande de taille, commande sur-mesure ou suivi de livraison à Dakar : notre équipe répond directement depuis notre atelier.
+          </p>
+          <div class="contact-direct-links">
+            <a id="contact-gmail-link" class="direct-pill direct-pill-dark" target="_blank" rel="noopener noreferrer" href="https://mail.google.com/mail/?view=cm&fs=1&to=owele60@gmail.com">
+              <span>Gmail · owele60@gmail.com</span>
+              <span>↗</span>
+            </a>
+            <a id="contact-whatsapp-link" class="direct-pill" target="_blank" rel="noopener noreferrer" href="https://wa.me/221770000000">
+              <span>WhatsApp Conciergerie</span>
+              <span>↗</span>
+            </a>
+          </div>
+        </div>
+
+        <form id="contact-form" class="contact-form" novalidate>
+          <!-- Honeypot anti-spam -->
+          <div class="hp-field" aria-hidden="true">
+            <label for="c-website">Site web</label>
+            <input id="c-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="c-name" class="mono-label">NOM COMPLET *</label>
+              <input id="c-name" name="name" type="text" required placeholder="Votre nom" />
+            </div>
+            <div class="field">
+              <label for="c-email" class="mono-label">EMAIL *</label>
+              <input id="c-email" name="email" type="email" required placeholder="vous@exemple.com" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="c-phone" class="mono-label">TÉLÉPHONE</label>
+              <input id="c-phone" name="phone" type="tel" placeholder="+221 77 …" />
+            </div>
+            <div class="field">
+              <label for="c-subject" class="mono-label">OBJET</label>
+              <input id="c-subject" name="subject" type="text" placeholder="Question taille / commande" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="c-body" class="mono-label">MESSAGE *</label>
+            <textarea id="c-body" name="body" rows="4" required placeholder="Comment pouvons-nous vous accompagner ?"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn-pill-dark" id="contact-submit-btn">
+              <span>ENVOYER LE MESSAGE</span>
+              <span class="pill-dot">↗</span>
+            </button>
+            <span id="contact-status" class="form-status mono-label" role="status"></span>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand-wrap">
+        <img src="/img/logo-dripzone221.png" alt="DRIP ZONE 221" class="brand-logo-img footer-logo-img" />
+        <div>
+          <strong class="footer-brand" id="footer-brand">DRIP ZONE 221</strong>
+          <p class="mono-label footer-sub" id="footer-sub">Maison de Luxe · Depuis 2026 · Dakar, Sénégal</p>
+        </div>
+      </div>
+      <div class="footer-links mono-label">
+        <a href="#collection">Collections</a>
+        <a href="#univers">Notre univers</a>
+        <a href="#contact">Contact</a>
+        <a href="/admin/login" class="admin-discreet-link">Admin</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- DOCK FLOTTANT DES CATÉGORIES EN BAS D'ÉCRAN -->
+  <nav id="category-dock" class="category-dock" aria-label="Filtrer par catégorie">
+    <button type="button" class="dock-btn is-active" data-category="Tout">Tout</button>
+    <button type="button" class="dock-btn" data-category="Vêtements">Vêtements</button>
+    <button type="button" class="dock-btn" data-category="Sneakers">Sneakers</button>
+    <button type="button" class="dock-btn" data-category="Accessoires">Accessoires</button>
+  </nav>
+
+  <!-- OVERLAY FICHE PRODUIT -->
+  <div id="product-overlay" class="overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Fiche produit">
+    <div class="overlay-backdrop" data-close="product"></div>
+    <div class="product-sheet">
+      <button type="button" class="sheet-close" data-close="product" aria-label="Fermer">✕</button>
+      <div class="sheet-grid">
+        <!-- Colonne gauche 1.15fr : galerie sticky scroll-snap -->
+        <div class="sheet-gallery-col">
+          <div class="gallery-main-wrap">
+            <div id="sheet-gallery" class="gallery-track"></div>
+            <span class="gallery-zoom-hint mono-label">CLIC POUR ZOOMER</span>
+          </div>
+          <div id="sheet-thumbs" class="gallery-thumbs"></div>
+        </div>
+
+        <!-- Colonne droite 0.85fr : infos & sélection -->
+        <div class="sheet-info-col">
+          <div class="sheet-meta-row">
+            <span id="sheet-cat" class="mono-label">CATÉGORIE</span>
+            <span id="sheet-promo" class="promo-pill" hidden>PROMO</span>
+          </div>
+          <h2 id="sheet-title" class="sheet-title">Produit</h2>
+          <div class="sheet-price-row">
+            <span id="sheet-price" class="sheet-price">0 FCFA</span>
+            <span id="sheet-compare" class="stage-compare-price" hidden></span>
+          </div>
+          <p id="sheet-desc" class="sheet-desc"></p>
+
+          <div class="selector-block">
+            <div class="selector-head">
+              <span class="mono-label">COULEUR</span>
+              <span id="sheet-color-name" class="mono-label selector-val"></span>
+            </div>
+            <div id="sheet-colors" class="color-swatches"></div>
+          </div>
+
+          <div class="selector-block">
+            <div class="selector-head">
+              <span id="sheet-size-label" class="mono-label">TAILLE</span>
+              <span id="sheet-stock-badge" class="mono-label stock-badge"></span>
+            </div>
+            <div id="sheet-sizes" class="size-grid"></div>
+          </div>
+
+          <div class="selector-block">
+            <div class="selector-head">
+              <span class="mono-label">QUANTITÉ</span>
+              <span id="sheet-sku" class="mono-label selector-val"></span>
+            </div>
+            <div class="qty-stepper">
+              <button type="button" id="sheet-qty-minus" aria-label="Diminuer">−</button>
+              <span id="sheet-qty-val" class="mono-label">1</span>
+              <button type="button" id="sheet-qty-plus" aria-label="Augmenter">+</button>
+            </div>
+          </div>
+
+          <div class="sheet-cta-stack">
+            <button type="button" id="sheet-add-cart" class="btn-pill-dark btn-full">
+              <span>AJOUTER AU PANIER</span>
+              <span class="pill-dot">↗</span>
+            </button>
+            <button type="button" id="sheet-buy-now" class="btn-pill-lime btn-full">
+              ACHETER MAINTENANT
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Carrousel Vous aimerez aussi -->
+      <div class="related-block">
+        <div class="related-head">
+          <span class="mono-label">SÉLECTION DE LA MAISON</span>
+          <h3>Vous aimerez aussi</h3>
+        </div>
+        <div id="related-grid" class="related-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OVERLAY PANIER & CHECKOUT (2 ÉTAPES) -->
+  <div id="cart-overlay" class="overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Panier et commande">
+    <div class="overlay-backdrop" data-close="cart"></div>
+    <div class="cart-sheet">
+      <div class="cart-header">
+        <div>
+          <span class="mono-label" id="cart-step-label">ÉTAPE 01 / 02 · PANIER</span>
+          <h2 id="cart-title">Votre sélection</h2>
+        </div>
+        <button type="button" class="sheet-close static-close" data-close="cart" aria-label="Fermer">✕</button>
+      </div>
+
+      <!-- ÉTAPE 1 : PANIER -->
+      <div id="cart-step-1" class="cart-body">
+        <div id="cart-notice" class="cart-notice" hidden></div>
+        <div id="cart-items-list" class="cart-items-list"></div>
+        <div class="cart-summary-box" id="cart-summary-box">
+          <div class="summary-line">
+            <span>Sous-total</span>
+            <strong id="cart-subtotal">0 FCFA</strong>
+          </div>
+          <div class="summary-line muted">
+            <span>Livraison estimée</span>
+            <span id="cart-shipping-hint">Calculée à l’étape suivante</span>
+          </div>
+          <button type="button" id="go-checkout-btn" class="btn-pill-dark btn-full">
+            <span>PASSER LA COMMANDE</span>
+            <span class="pill-dot">↗</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ÉTAPE 2 : CHECKOUT -->
+      <div id="cart-step-2" class="cart-body" hidden>
+        <button type="button" id="back-to-cart-btn" class="back-link mono-label">← RETOUR AU PANIER</button>
+        <form id="checkout-form" class="checkout-form" novalidate>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="co-name" class="mono-label">NOM COMPLET *</label>
+              <input id="co-name" name="customer_name" type="text" required placeholder="Ex. Moussa Diop" />
+            </div>
+            <div class="field">
+              <label for="co-email" class="mono-label">EMAIL *</label>
+              <input id="co-email" name="customer_email" type="email" required placeholder="vous@exemple.com" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="co-phone" class="mono-label">TÉLÉPHONE (WHATSAPP) *</label>
+              <input id="co-phone" name="customer_phone" type="tel" required placeholder="+221 77 …" />
+            </div>
+            <div class="field">
+              <label for="co-zone" class="mono-label">ZONE DE LIVRAISON *</label>
+              <select id="co-zone" name="delivery_zone" required></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="co-address" class="mono-label">ADRESSE COMPLÈTE *</label>
+            <input id="co-address" name="address" type="text" required placeholder="Quartier, rue, repère de livraison" />
+          </div>
+          <div class="field">
+            <label class="mono-label">MODE DE PAIEMENT *</label>
+            <div id="co-payment-methods" class="payment-options"></div>
+            <p id="co-payment-instructions" class="payment-instructions"></p>
+          </div>
+          <div class="field">
+            <label for="co-note" class="mono-label">INSTRUCTIONS (OPTIONNEL)</label>
+            <textarea id="co-note" name="note" rows="2" placeholder="Horaire souhaité, précisions…"></textarea>
+          </div>
+
+          <div class="checkout-totals">
+            <div class="summary-line"><span>Sous-total</span><span id="co-subtotal">0 FCFA</span></div>
+            <div class="summary-line"><span>Livraison</span><span id="co-shipping">0 FCFA</span></div>
+            <div class="summary-line total"><span>Total à régler</span><strong id="co-total">0 FCFA</strong></div>
+          </div>
+
+          <p id="checkout-error" class="form-error" hidden></p>
+          <button type="submit" id="checkout-submit-btn" class="btn-pill-lime btn-full">
+            CONFIRMER LA COMMANDE ↗
+          </button>
+        </form>
+      </div>
+
+      <!-- ÉTAPE 3 : CONFIRMATION -->
+      <div id="cart-step-3" class="cart-body cart-confirmation" hidden>
+        <div class="confirm-badge">✓</div>
+        <span class="mono-label">COMMANDE ENREGISTRÉE</span>
+        <h3 id="confirm-number">DZ221-0000</h3>
+        <p id="confirm-text">Merci pour votre commande chez DRIP ZONE 221. Notre conciergerie à Dakar vous contactera très rapidement.</p>
+        <div id="confirm-total" class="confirm-total mono-label"></div>
+        <button type="button" class="btn-pill-dark" data-close="cart">CONTINUER LA VISITE ↗</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="store-toast" class="store-toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/js/store.js"></script>
+</body>
+</html>

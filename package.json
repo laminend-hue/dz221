@@ -1,0 +1,14 @@
+{
+  "name": "drip-zone-221",
+  "version": "1.0.0",
+  "description": "DRIP ZONE 221 — Maison de Luxe · Dakar, Sénégal — E-commerce 3D & Administration",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node tests/e2e.mjs"
+  },
+  "dependencies": {}
+}

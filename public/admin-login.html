@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Connexion Admin — DRIP ZONE 221</title>
+  <link rel="icon" type="image/png" href="/img/logo-dripzone221.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/admin.css" />
+</head>
+<body>
+  <main class="login-shell">
+    <!-- Gauche : carte blanche épurée -->
+    <section class="login-left">
+      <div class="login-card">
+        <div class="login-brand">
+          <img src="/img/logo-dripzone221.png" alt="DRIP ZONE 221" class="brand-logo-img" style="width:40px;height:40px" />
+          <span class="login-brand-name">DRIP ZONE 221</span>
+        </div>
+
+        <p class="mono-label login-kicker">ESPACE DIRECTION · DAKAR</p>
+        <h1 class="login-title">Connexion admin.</h1>
+
+        <form id="login-form" class="login-form" novalidate>
+          <div class="field">
+            <label for="email" class="mono-label">ADRESSE EMAIL</label>
+            <input id="email" name="email" type="email" required autocomplete="username" value="owele60@gmail.com" />
+          </div>
+          <div class="field">
+            <label for="password" class="mono-label">MOT DE PASSE</label>
+            <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••••••" />
+          </div>
+          <p id="login-error" class="login-error" hidden></p>
+          <button type="submit" id="login-submit" class="btn-pill btn-dark btn-full">
+            <span>SE CONNECTER</span>
+            <span class="pill-dot">↗</span>
+          </button>
+        </form>
+
+        <a href="/" class="login-back mono-label">← Retour à la boutique</a>
+      </div>
+    </section>
+
+    <!-- Droite : panneau visuel de marque avec grille fine -->
+    <aside class="login-right" aria-hidden="true">
+      <div class="login-grid-bg"></div>
+      <div class="login-halo"></div>
+      <div class="login-visual-center">
+        <img src="/img/logo-dripzone221.png" alt="DRIP ZONE 221" class="brand-logo-img" style="width:132px;height:132px" />
+        <h2 class="login-visual-title">DRIP ZONE 221</h2>
+        <span class="mono-label login-visual-sub">MAISON DE LUXE · DEPUIS 2026 · DAKAR</span>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="/js/admin-login.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# Base de données locale (régénérée automatiquement via outputs/seed/seed.json)
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Uploads locaux
+uploads/*
+!uploads/.gitkeep
+
+# Système & éditeurs
+.DS_Store
+Thumbs.db
+.env
+.env.local
+node_modules/

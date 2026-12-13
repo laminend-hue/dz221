@@ -1,0 +1,559 @@
+{
+  "settings": {
+    "brand_name": "DRIP ZONE 221",
+    "slogan": "Maison de Luxe · Depuis 2026",
+    "city": "Dakar, Sénégal",
+    "currency": "FCFA",
+    "email": "owele60@gmail.com",
+    "whatsapp": "+221 77 000 00 00",
+    "instagram": "@dripzone221",
+    "flat_shipping": 3000,
+    "free_shipping_threshold": 150000,
+    "delivery_zones": [
+      {
+        "name": "Dakar Plateau / Médina",
+        "fee": 2000,
+        "delay": "2h à 4h"
+      },
+      {
+        "name": "Almadies / Ngor / Mamelles",
+        "fee": 2500,
+        "delay": "2h à 4h"
+      },
+      {
+        "name": "Mermoz / Sacré-Cœur / Point E",
+        "fee": 2000,
+        "delay": "2h à 4h"
+      },
+      {
+        "name": "Yoff / Ouakam / Liberté",
+        "fee": 2500,
+        "delay": "3h à 5h"
+      },
+      {
+        "name": "Parcelles / Pikine / Guédiawaye",
+        "fee": 3500,
+        "delay": "24h"
+      },
+      {
+        "name": "Rufisque / Diamniadio / Saly",
+        "fee": 5000,
+        "delay": "24h à 48h"
+      },
+      {
+        "name": "Régions du Sénégal & International",
+        "fee": 10000,
+        "delay": "48h à 72h"
+      }
+    ],
+    "payment_methods": [
+      {
+        "id": "cod",
+        "label": "Paiement à la livraison",
+        "enabled": true,
+        "instructions": "Réglez en espèces ou via Wave / Orange Money directement à la réception de votre commande à Dakar."
+      },
+      {
+        "id": "transfer",
+        "label": "Virement bancaire / Wave / Orange Money",
+        "enabled": true,
+        "instructions": "Après validation de votre commande, notre conciergerie vous transmet les coordonnées Wave, Orange Money ou RIB par Gmail (owele60@gmail.com)."
+      }
+    ],
+    "terms": "Chaque pièce DRIP ZONE 221 est contrôlée individuellement à notre atelier de Dakar avant expédition. Échange de taille possible sous 7 jours dans l'état d'origine avec étiquette intacte.",
+    "hero_kicker": "DAKAR · MAISON DE LUXE · DEPUIS 2026",
+    "hero_title": "DRIP ZONE 221",
+    "hero_subtitle": "Silhouettes architecturales, matières nobles et sneakers sculptées. Le nouveau luxe urbain né à Dakar.",
+    "hero_cta": "EXPLORER LA COLLECTION",
+    "hero_index": "01 — 04 / NOUVELLE SAISON",
+    "manifesto_kicker": "MANIFESTE · 221",
+    "manifesto_title": "L’architecture du silence, taillée pour la rue.",
+    "manifesto_body": "Chez DRIP ZONE 221, chaque couture est une ligne de force. Nous unissons la précision du tailoring contemporain à l’énergie solaire de Dakar pour créer des pièces intemporelles, produites en séries maîtrisées.",
+    "story_kicker": "NOTRE UNIVERS · ATELIER DAKAR",
+    "story_title": "Né sous la lumière de l’Atlantique, pensé pour durer.",
+    "story_body": "Fondée en 2026 à Dakar, la maison DRIP ZONE 221 puise son vocabulaire dans les volumes bruts, les matières denses — coton 520 gsm, cuir pleine fleur, acétate sculpté — et une exigence absolue du détail. Chaque pièce est numérotée, préparée sur mesure et accompagnée par notre conciergerie privée.",
+    "story_tag": "ATELIER DAKAR · 14°41′N 17°26′O",
+    "smtp_enabled": false,
+    "smtp_host": "",
+    "smtp_port": 587,
+    "smtp_user": "owele60@gmail.com",
+    "smtp_secure": true
+  },
+  "email_templates": [
+    {
+      "key": "order_confirm",
+      "name": "Confirmation de commande",
+      "subject": "DRIP ZONE 221 — Commande {{number}} confirmée",
+      "body": "Bonjour {{customer_name}},\n\nMerci pour votre confiance. Votre commande {{number}} chez DRIP ZONE 221 est confirmée.\n\nDétail de vos pièces :\n{{items}}\n\nSous-total : {{subtotal}}\nLivraison : {{shipping}}\nTotal : {{total}}\n\nAdresse de livraison : {{address}}\nMode de paiement : {{payment_method}}\n{{note}}\n\nNotre conciergerie à Dakar vous contactera avant le passage du livreur.\n\nCordialement,\nDRIP ZONE 221 · Maison de Luxe\nDakar, Sénégal · owele60@gmail.com"
+    },
+    {
+      "key": "order_preparing",
+      "name": "Commande en préparation",
+      "subject": "DRIP ZONE 221 — Votre commande {{number}} est en préparation",
+      "body": "Bonjour {{customer_name}},\n\nNos équipes préparent actuellement vos pièces pour la commande {{number}} :\n{{items}}\n\nTotal : {{total}}\nAdresse : {{address}}\n{{note}}\n\nVous recevrez un message dès le départ de votre colis.\n\nDRIP ZONE 221 · Dakar, Sénégal"
+    },
+    {
+      "key": "order_shipped",
+      "name": "Commande expédiée",
+      "subject": "DRIP ZONE 221 — Votre commande {{number}} est en route",
+      "body": "Bonjour {{customer_name}},\n\nBonne nouvelle ! Votre commande {{number}} vient d'être remise à notre coursier privé.\n\nPièces :\n{{items}}\n\nLivraison prévue à : {{address}}\nMontant : {{total}} ({{payment_method}})\n{{note}}\n\nÀ très vite,\nDRIP ZONE 221 · Dakar, Sénégal"
+    },
+    {
+      "key": "order_delivered",
+      "name": "Commande livrée",
+      "subject": "DRIP ZONE 221 — Commande {{number}} livrée",
+      "body": "Bonjour {{customer_name}},\n\nVotre commande {{number}} a bien été livrée. Nous espérons que vos pièces DRIP ZONE 221 vous apportent entière satisfaction.\n\n{{items}}\nTotal : {{total}}\n{{note}}\n\nNous restons à votre disposition pour toute demande.\n\nDRIP ZONE 221 · Maison de Luxe"
+    },
+    {
+      "key": "order_cancelled",
+      "name": "Commande annulée",
+      "subject": "DRIP ZONE 221 — Annulation de votre commande {{number}}",
+      "body": "Bonjour {{customer_name}},\n\nVotre commande {{number}} d'un montant de {{total}} a bien été annulée.\n{{note}}\n\nSi vous souhaitez passer une nouvelle commande ou obtenir une assistance, répondez simplement à cet email.\n\nDRIP ZONE 221 · Dakar, Sénégal"
+    },
+    {
+      "key": "order_refunded",
+      "name": "Commande remboursée",
+      "subject": "DRIP ZONE 221 — Remboursement de votre commande {{number}}",
+      "body": "Bonjour {{customer_name}},\n\nNous vous confirmons le remboursement de votre commande {{number}} ({{total}}).\n{{note}}\n\nMerci pour votre compréhension.\n\nDRIP ZONE 221 · Dakar, Sénégal"
+    },
+    {
+      "key": "order_info_request",
+      "name": "Demande d'information commande",
+      "subject": "DRIP ZONE 221 — Précision concernant votre commande {{number}}",
+      "body": "Bonjour {{customer_name}},\n\nAfin de finaliser la livraison de votre commande {{number}} ({{total}}), pourriez-vous nous confirmer les informations suivantes ?\n\nAdresse enregistrée : {{address}}\n{{note}}\n\nMerci d'avance pour votre retour.\n\nDRIP ZONE 221 · Conciergerie Dakar"
+    },
+    {
+      "key": "contact_reply",
+      "name": "Réponse message contact",
+      "subject": "DRIP ZONE 221 — Suite à votre message",
+      "body": "Bonjour {{customer_name}},\n\nMerci de nous avoir contactés.\n\n{{note}}\n\nRestant à votre entière écoute,\nDRIP ZONE 221 · Maison de Luxe\nDakar, Sénégal"
+    }
+  ],
+  "products": [
+    {
+      "name": "Prada — America's Cup",
+      "category": "Sneakers",
+      "description": "Sneakers Prada America's Cup en cuir verni et mesh technique respirant, languette siglée et semelle blanche ergonomique. Disponible en 5 coloris exclusifs.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 1,
+      "colors": [
+        {
+          "name": "Vert Émeraude",
+          "hex": "#0d6b38",
+          "images": [
+            "/img/prada-ac-vert.png"
+          ]
+        },
+        {
+          "name": "Vert Olive",
+          "hex": "#5a6332",
+          "images": [
+            "/img/prada-ac-olive.png"
+          ]
+        },
+        {
+          "name": "Bleu Marine",
+          "hex": "#14213d",
+          "images": [
+            "/img/prada-ac-marine.png"
+          ]
+        },
+        {
+          "name": "Orange",
+          "hex": "#ff5a1f",
+          "images": [
+            "/img/prada-ac-orange.png"
+          ]
+        },
+        {
+          "name": "Violet",
+          "hex": "#5a189a",
+          "images": [
+            "/img/prada-ac-violet.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "39",
+          "stock": 5
+        },
+        {
+          "size": "40",
+          "stock": 6
+        },
+        {
+          "size": "41",
+          "stock": 7
+        },
+        {
+          "size": "42",
+          "stock": 8
+        },
+        {
+          "size": "43",
+          "stock": 7
+        },
+        {
+          "size": "44",
+          "stock": 5
+        },
+        {
+          "size": "45",
+          "stock": 4
+        }
+      ]
+    },
+    {
+      "name": "Sp5der — Hoodie Web",
+      "category": "Vêtements",
+      "description": "Hoodie Sp5der motif toile Web en molleton épais, impression puff print haute densité et coupe boxy. Classé en 3 coloris signature.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 2,
+      "colors": [
+        {
+          "name": "Noir & Blanc",
+          "hex": "#141414",
+          "images": [
+            "/img/sp5der-web-noir.png"
+          ]
+        },
+        {
+          "name": "Violet & Rose",
+          "hex": "#4a1d54",
+          "images": [
+            "/img/sp5der-web-violet.png"
+          ]
+        },
+        {
+          "name": "Marron & Rose",
+          "hex": "#4e271c",
+          "images": [
+            "/img/sp5der-web-marron.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "S",
+          "stock": 6
+        },
+        {
+          "size": "M",
+          "stock": 8
+        },
+        {
+          "size": "L",
+          "stock": 8
+        },
+        {
+          "size": "XL",
+          "stock": 5
+        }
+      ]
+    },
+    {
+      "name": "Sp5der — Hoodie Slime",
+      "category": "Vêtements",
+      "description": "Hoodie Sp5der édition « Heres The Slime » avec toile graphique, étoiles multicolores sur les manches et lettrage relief.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 3,
+      "colors": [
+        {
+          "name": "Noir & Rose",
+          "hex": "#141414",
+          "images": [
+            "/img/sp5der-slime-noir.png"
+          ]
+        },
+        {
+          "name": "Bleu Royal & Jaune",
+          "hex": "#1557c0",
+          "images": [
+            "/img/sp5der-slime-bleu.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "S",
+          "stock": 6
+        },
+        {
+          "size": "M",
+          "stock": 8
+        },
+        {
+          "size": "L",
+          "stock": 8
+        },
+        {
+          "size": "XL",
+          "stock": 5
+        }
+      ]
+    },
+    {
+      "name": "Sp5der — Hoodie Zip Web",
+      "category": "Vêtements",
+      "description": "Hoodie zippé Sp5der noir mat à motif toile ton sur ton et lettrage serti de strass brillants.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 4,
+      "colors": [
+        {
+          "name": "Noir Strass",
+          "hex": "#0d0d0d",
+          "images": [
+            "/img/sp5der-zip-noir.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "S",
+          "stock": 6
+        },
+        {
+          "size": "M",
+          "stock": 8
+        },
+        {
+          "size": "L",
+          "stock": 8
+        },
+        {
+          "size": "XL",
+          "stock": 5
+        }
+      ]
+    },
+    {
+      "name": "Sp5der — Hoodie Stars",
+      "category": "Vêtements",
+      "description": "Hoodie Sp5der rouge vif à étoiles noires puff print sur le buste et les manches, coupe ample streetwear.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 5,
+      "colors": [
+        {
+          "name": "Rouge & Noir",
+          "hex": "#d61f26",
+          "images": [
+            "/img/sp5der-stars-rouge.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "S",
+          "stock": 6
+        },
+        {
+          "size": "M",
+          "stock": 8
+        },
+        {
+          "size": "L",
+          "stock": 8
+        },
+        {
+          "size": "XL",
+          "stock": 5
+        }
+      ]
+    },
+    {
+      "name": "Balaclava — Hoodie Zip Cagoule",
+      "category": "Vêtements",
+      "description": "Hoodie zippé oversize en molleton épais noir mat avec cagoule intégrée amovible, coupe boxy structurée et finitions bord-côte denses.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 6,
+      "colors": [
+        {
+          "name": "Noir Mat",
+          "hex": "#111111",
+          "images": [
+            "/img/balaclava-hoodie-noir.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "S",
+          "stock": 6
+        },
+        {
+          "size": "M",
+          "stock": 8
+        },
+        {
+          "size": "L",
+          "stock": 8
+        },
+        {
+          "size": "XL",
+          "stock": 5
+        }
+      ]
+    },
+    {
+      "name": "Sprayground — Sac à Dos Shark",
+      "category": "Accessoires",
+      "description": "Sac à dos iconique Sprayground motif Shark avec compartiment ordinateur, poche lunettes velours et finitions signature. Classé en 6 coloris officiels.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 7,
+      "colors": [
+        {
+          "name": "Noir & Or (Shark Central)",
+          "hex": "#d4af37",
+          "images": [
+            "/img/sprayground-noir-or.png"
+          ]
+        },
+        {
+          "name": "Damier Noir & Rouge",
+          "hex": "#1c1c1c",
+          "images": [
+            "/img/sprayground-damier-noir-rouge.png"
+          ]
+        },
+        {
+          "name": "Damier Gris & Noir Mat",
+          "hex": "#3a3a3a",
+          "images": [
+            "/img/sprayground-damier-gris.png"
+          ]
+        },
+        {
+          "name": "Damier Bleu Marine",
+          "hex": "#243b6b",
+          "images": [
+            "/img/sprayground-damier-bleu.png"
+          ]
+        },
+        {
+          "name": "Damier Marron Camo",
+          "hex": "#6b3e26",
+          "images": [
+            "/img/sprayground-marron-camo.png"
+          ]
+        },
+        {
+          "name": "Crème & Rose",
+          "hex": "#e6ddd3",
+          "images": [
+            "/img/sprayground-creme-rose.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "TU",
+          "stock": 10
+        }
+      ]
+    },
+    {
+      "name": "Coach — Sac Épaule Teri Signature",
+      "category": "Accessoires",
+      "description": "Sac porté épaule Coach Teri à motif monogramme C embossé, anse amovible, bandoulière réglable et plaque métallique signature.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 8,
+      "colors": [
+        {
+          "name": "Noir Signature",
+          "hex": "#161616",
+          "images": [
+            "/img/coach-teri-noir.png"
+          ]
+        },
+        {
+          "name": "Rose Pastel",
+          "hex": "#f2a7b8",
+          "images": [
+            "/img/coach-teri-rose.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "TU",
+          "stock": 8
+        }
+      ]
+    },
+    {
+      "name": "Coach — Sac Bowling Rowan Cherry",
+      "category": "Accessoires",
+      "description": "Sac bowling structuré Coach Rowan en cuir grainé monogramme cognac avec charm cerise doré et bandoulière amovible.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 9,
+      "colors": [
+        {
+          "name": "Marron Cognac",
+          "hex": "#8b4a2b",
+          "images": [
+            "/img/coach-rowan-marron.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "TU",
+          "stock": 7
+        }
+      ]
+    },
+    {
+      "name": "Chrome Hearts — Casquette Trucker Cross",
+      "category": "Accessoires",
+      "description": "Casquette trucker Chrome Hearts panneau avant blanc à motif croix multicolores, filet arrière noir et bouton supérieur métallique.",
+      "price": 30000,
+      "compare_at_price": null,
+      "active": 1,
+      "featured": 1,
+      "sort_order": 10,
+      "colors": [
+        {
+          "name": "Blanc & Noir Multicolore",
+          "hex": "#141414",
+          "images": [
+            "/img/chrome-hearts-trucker.png"
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "size": "TU",
+          "stock": 10
+        }
+      ]
+    }
+  ]
+}
