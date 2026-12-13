@@ -46,6 +46,32 @@ img {
   image-rendering: -webkit-optimize-contrast;
 }
 
+/* Images en noir & blanc par défaut — révèlent leur couleur d'origine à l'appui */
+.product img,
+.gallery-slide img,
+.thumb-btn img,
+.related-card img,
+.story-img,
+.cart-item-img {
+  filter: grayscale(100%) contrast(1.05);
+  transition: filter 0.45s var(--ease-expo), transform 0.35s var(--ease-smooth);
+}
+.product:active img,
+.product.is-color img,
+.gallery-slide:active img,
+.gallery-slide.is-color img,
+.gallery-slide.is-zoomed img,
+.thumb-btn:active img,
+.thumb-btn.is-color img,
+.related-card:active img,
+.related-card.is-color img,
+.story-image-frame:active .story-img,
+.story-image-frame.is-color .story-img,
+.cart-item-img:active,
+.cart-item-img.is-color {
+  filter: grayscale(0%) contrast(1);
+}
+
 /* Curseur personnalisé rond 10px monochrome desktop */
 .custom-cursor {
   position: fixed;

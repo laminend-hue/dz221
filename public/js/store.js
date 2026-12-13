@@ -178,10 +178,17 @@ function initChromeEffects() {
   // Flash couleur à chaque appui sur un bouton gris/neutre
   document.addEventListener('pointerdown', (e) => {
     const btn = e.target.closest('.dock-btn, .stage-arrow-btn, .size-btn, .direct-pill, .nav-cart-btn, .sheet-close, .qty-stepper button, .cart-qty-mini button');
-    if (!btn || btn.disabled) return;
-    btn.classList.add('is-pressed');
-    clearTimeout(btn._pressTimer);
-    btn._pressTimer = setTimeout(() => btn.classList.remove('is-pressed'), 320);
+    if (btn && !btn.disabled) {
+      btn.classList.add('is-pressed');
+      clearTimeout(btn._pressTimer);
+      btn._pressTimer = setTimeout(() => btn.classList.remove('is-pressed'), 320);
+    }
+
+    // Révéler la couleur d'origine d'une image quand on appuie dessus
+    const imgTarget = e.target.closest('.product, .gallery-slide, .thumb-btn, .related-card, .story-image-frame, .cart-item-img');
+    if (imgTarget) {
+      imgTarget.classList.toggle('is-color');
+    }
   });
 
   // Burger menu mobile
