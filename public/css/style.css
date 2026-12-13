@@ -174,7 +174,8 @@ button, input, textarea, select { font-family: inherit; }
   width: 38px;
   height: 38px;
 }
-.brand-logo-img {
+.brand-logo-img,
+.brand-logo-video {
   width: 100%;
   height: 100%;
   border-radius: 50%;
@@ -182,6 +183,14 @@ button, input, textarea, select { font-family: inherit; }
   display: block;
   border: 1px solid rgba(10, 10, 10, 0.16);
   background: #ffffff;
+}
+.brand-logo-video {
+  background: #000000;
+  pointer-events: none;
+}
+.nav-emblem {
+  width: 42px;
+  height: 42px;
 }
 .loader-emblem { width: 84px; height: 84px; }
 .footer-brand-wrap {
