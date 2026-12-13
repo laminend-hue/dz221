@@ -245,17 +245,17 @@ function buildAreaSvg(rows) {
     <svg viewBox="0 0 ${w} ${h}" class="svg-chart" role="img" aria-label="Courbe des ventes">
       <defs>
         <linearGradient id="limeArea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#0a0a0a" stop-opacity="0.22"/>
-          <stop offset="100%" stop-color="#0a0a0a" stop-opacity="0.01"/>
+          <stop offset="0%" stop-color="#c4ef62" stop-opacity="0.62"/>
+          <stop offset="100%" stop-color="#c4ef62" stop-opacity="0.03"/>
         </linearGradient>
       </defs>
       <path d="${areaD}" fill="url(#limeArea)" />
-      <path d="${lineD}" fill="none" stroke="#0a0a0a" stroke-width="2.5" stroke-linejoin="round" />
+      <path d="${lineD}" fill="none" stroke="#171714" stroke-width="2.5" stroke-linejoin="round" />
       ${pts.map((p) => `
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#ffffff" stroke="#0a0a0a" stroke-width="2">
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#c4ef62" stroke="#171714" stroke-width="2">
           <title>${esc(p.label)} : ${fmtPrice(p.revenue)} (${p.orders} cmd)</title>
         </circle>
-        <text x="${p.x.toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="9" fill="#6e6e6e" font-family="DM Mono">${esc(p.label.slice(-5))}</text>
+        <text x="${p.x.toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="9" fill="#77776e" font-family="DM Mono">${esc(p.label.slice(-5))}</text>
       `).join('')}
     </svg>
   `;

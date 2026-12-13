@@ -1,15 +1,15 @@
 :root {
-  --bg: #ffffff;
-  --bg-soft: #fafafa;
+  --bg: #f7f7f4;
+  --bg-soft: #f6f6f1;
   --white: #ffffff;
-  --ink: #000000;
-  --ink-deep: #000000;
-  --muted: #595959;
-  --lime: #000000;
-  --lime-hover: #222222;
-  --lime-row: #f5f5f5;
-  --border: rgba(0, 0, 0, 0.14);
-  --shadow-card: 0 8px 26px rgba(0, 0, 0, 0.05);
+  --ink: #171714;
+  --ink-deep: #12120f;
+  --muted: #77776e;
+  --lime: #c4ef62;
+  --lime-hover: #b6e351;
+  --lime-row: #f7fbe9;
+  --border: rgba(25, 25, 21, 0.14);
+  --shadow-card: 0 10px 30px rgba(18, 18, 15, 0.05);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-smooth: cubic-bezier(0.2, 0.75, 0.2, 1);
 }
@@ -180,16 +180,16 @@ button, input, textarea, select { font-family: inherit; }
 }
 .btn-pill:hover { transform: translateY(-1px); }
 .btn-pill:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-.btn-dark { background: #000000; color: #ffffff; }
-.btn-dark:hover { background: #222222; }
-.btn-lime { background: #ffffff; color: #000000; border-color: #000000; font-weight: 600; }
-.btn-lime:hover { background: #000000; color: #ffffff; }
+.btn-dark { background: var(--ink-deep); color: #ffffff; }
+.btn-dark:hover { background: #262621; }
+.btn-lime { background: var(--lime); color: var(--ink-deep); border-color: var(--lime); font-weight: 600; }
+.btn-lime:hover { background: var(--lime-hover); color: var(--ink-deep); }
 .btn-outline { background: var(--white); color: var(--ink); border-color: var(--border); }
 .btn-outline:hover { border-color: var(--ink); }
 .btn-outline:active, .close-x:active, .profile-pill:active {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--ink-deep);
 }
 .btn-danger { background: #fef3f2; color: #b42318; border-color: #fecdca; }
 .btn-danger:hover { background: #fee4e2; }
@@ -266,8 +266,8 @@ button, input, textarea, select { font-family: inherit; }
 }
 .nav-tab:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
 .nav-tab.is-active {
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+  background: rgba(196, 239, 98, 0.12);
+  color: var(--lime);
   font-weight: 600;
 }
 .nav-tab.is-active::before {
@@ -278,7 +278,7 @@ button, input, textarea, select { font-family: inherit; }
   bottom: 8px;
   width: 3px;
   border-radius: 3px;
-  background: #ffffff;
+  background: var(--lime);
 }
 .nav-badge {
   font-family: 'DM Mono', monospace;
@@ -286,8 +286,8 @@ button, input, textarea, select { font-family: inherit; }
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
-  background: #ffffff;
-  color: #000000;
+  background: var(--lime);
+  color: var(--ink-deep);
 }
 
 .sidebar-foot {
@@ -373,8 +373,8 @@ button, input, textarea, select { font-family: inherit; }
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #000000;
-  color: #ffffff;
+  background: var(--lime);
+  color: var(--ink-deep);
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -1,15 +1,15 @@
 :root {
-  --bg: #ffffff;
-  --bg-soft: #ffffff;
+  --bg: #f7f7f4;
+  --bg-soft: #f6f6f1;
   --white: #ffffff;
-  --ink: #000000;
-  --ink-deep: #000000;
-  --muted: #595959;
-  --lime: #000000;
-  --btn-accent: #2563eb;
-  --accent-on-dark: #ffffff;
-  --border: rgba(0, 0, 0, 0.14);
-  --border-soft: rgba(0, 0, 0, 0.08);
+  --ink: #171714;
+  --ink-deep: #12120f;
+  --muted: #77776e;
+  --lime: #c4ef62;
+  --btn-accent: #c4ef62;
+  --accent-on-dark: #c4ef62;
+  --border: rgba(25, 25, 21, 0.16);
+  --border-soft: rgba(25, 25, 21, 0.09);
   --ease-smooth: cubic-bezier(0.2, 0.75, 0.2, 1);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-stage: cubic-bezier(0.18, 0.82, 0.22, 1);
@@ -46,33 +46,7 @@ img {
   image-rendering: -webkit-optimize-contrast;
 }
 
-/* Images en noir & blanc par défaut — révèlent leur couleur d'origine à l'appui */
-.product img,
-.gallery-slide img,
-.thumb-btn img,
-.related-card img,
-.story-img,
-.cart-item-img {
-  filter: grayscale(100%) contrast(1.05);
-  transition: filter 0.45s var(--ease-expo), transform 0.35s var(--ease-smooth);
-}
-.product:active img,
-.product.is-color img,
-.gallery-slide:active img,
-.gallery-slide.is-color img,
-.gallery-slide.is-zoomed img,
-.thumb-btn:active img,
-.thumb-btn.is-color img,
-.related-card:active img,
-.related-card.is-color img,
-.story-image-frame:active .story-img,
-.story-image-frame.is-color .story-img,
-.cart-item-img:active,
-.cart-item-img.is-color {
-  filter: grayscale(0%) contrast(1);
-}
-
-/* Curseur personnalisé rond 10px monochrome desktop */
+/* Curseur personnalisé rond 10px vert citron desktop */
 .custom-cursor {
   position: fixed;
   top: 0;
@@ -80,7 +54,7 @@ img {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--lime);
   mix-blend-mode: difference;
   pointer-events: none;
   z-index: 9999;
@@ -494,8 +468,9 @@ img {
   transition: background 0.35s var(--ease-smooth), color 0.35s, transform 0.35s var(--ease-expo);
 }
 .hero-cta:hover {
-  background: #ffffff;
-  color: #000000;
+  background: var(--lime);
+  color: var(--ink-deep);
+  border-color: var(--lime);
   transform: translateY(-2px);
 }
 .hero-bottom-left {
@@ -550,8 +525,9 @@ img {
   color: var(--ink);
 }
 .marquee-group .star {
-  color: #000000;
-  font-size: 15px;
+  color: var(--lime);
+  font-size: 16px;
+  text-shadow: 0 0 1px rgba(23, 23, 20, 0.35);
 }
 @keyframes marqueeScroll {
   from { transform: translateX(0); }
@@ -605,8 +581,8 @@ img {
   letter-spacing: 0.1em;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #000000;
-  color: #ffffff;
+  background: var(--lime);
+  color: var(--ink-deep);
 }
 .stage-product-name {
   margin: 0 0 10px;
@@ -843,12 +819,12 @@ img {
 .dock-btn.is-active,
 .dock-btn:active,
 .dock-btn.is-pressed {
-  background: var(--btn-accent);
-  color: #ffffff;
+  background: var(--lime);
+  color: var(--ink-deep);
   font-weight: 500;
 }
 
-/* Couleur dynamique à l'appui sur tous les boutons gris / neutres */
+/* Couleur vert citron à l'appui sur les boutons gris / neutres */
 .stage-arrow-btn:active,
 .stage-arrow-btn.is-pressed,
 .size-btn.is-active,
@@ -864,9 +840,9 @@ img {
 .qty-stepper button.is-pressed,
 .cart-qty-mini button:active,
 .cart-qty-mini button.is-pressed {
-  background: var(--btn-accent) !important;
-  border-color: var(--btn-accent) !important;
-  color: #ffffff !important;
+  background: var(--lime) !important;
+  border-color: var(--lime) !important;
+  color: var(--ink-deep) !important;
 }
 
 /* 7. MANIFESTE NOIR & BLANC EN 2 COLONNES */
@@ -1055,18 +1031,18 @@ img {
   cursor: pointer;
   transition: transform 0.25s var(--ease-expo), background 0.25s, color 0.25s, opacity 0.25s;
 }
-.btn-pill-dark { background: #000000; color: #ffffff; }
-.btn-pill-dark:hover { transform: translateY(-1px); background: #222222; }
-.btn-pill-lime { background: #ffffff; color: #000000; font-weight: 500; }
-.btn-pill-lime:hover { transform: translateY(-1px); background: #000000; color: #ffffff; }
+.btn-pill-dark { background: var(--ink-deep); color: #ffffff; border-color: var(--ink-deep); }
+.btn-pill-dark:hover { transform: translateY(-1px); background: #262621; }
+.btn-pill-lime { background: var(--lime); color: var(--ink-deep); border-color: var(--lime); font-weight: 500; }
+.btn-pill-lime:hover { transform: translateY(-1px); background: #b7e450; color: var(--ink-deep); }
 .btn-pill-dark:disabled, .btn-pill-lime:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 .btn-full { width: 100%; }
 .pill-dot {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #ffffff;
-  color: #000000;
+  background: var(--lime);
+  color: var(--ink-deep);
   display: inline-flex;
   align-items: center;
   justify-content: center;
