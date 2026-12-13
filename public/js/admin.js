@@ -109,17 +109,74 @@ async function api(url, opts = {}) {
 }
 
 /* =========================================================
-   MOTEUR GMAIL EN 1 CLIC (SANS SMTP OBLIGATOIRE)
+   MOTEUR GMAIL EN 1 CLIC + LOGO TRANSPARENT EN IMAGE HTML
    ========================================================= */
+const PUBLIC_GITHUB_LOGO_URL =
+  'https://raw.githubusercontent.com/laminend-hue/dz221/main/public/img/logo-email-transparent.png';
+
+function getEmailLogoUrl() {
+  const isLocal = /^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/i.test(window.location.hostname);
+  if (!isLocal && window.location.protocol === 'https:') {
+    return `${window.location.origin}/img/logo-email-transparent.png`;
+  }
+  return PUBLIC_GITHUB_LOGO_URL;
+}
+
+function buildLuxuryEmailHtml(subject, plainBody) {
+  const brand = esc(app.settings.brand_name || 'DRIP ZONE 221');
+  const city = esc(app.settings.city || 'Dakar, Sénégal');
+  const email = esc(app.settings.email || 'owele60@gmail.com');
+  const logoUrl = getEmailLogoUrl();
+  const formattedBody = esc(plainBody || '').replace(/\n/g, '<br/>');
+
+  return `
+<div style="font-family:Arial,'Helvetica Neue',sans-serif;color:#171714;max-width:600px;margin:0 auto;padding:24px 20px;background:#ffffff;">
+  <div style="text-align:center;padding-bottom:18px;border-bottom:1px solid #e6e6e2;margin-bottom:22px;">
+    <img src="${logoUrl}" alt="${brand}" width="150" style="display:block;margin:0 auto;max-width:150px;height:auto;border:0;background:transparent;" />
+  </div>
+  <div style="font-size:14px;line-height:1.7;color:#171714;">
+    ${formattedBody}
+  </div>
+  <div style="margin-top:26px;padding-top:14px;border-top:1px solid #e6e6e2;font-size:11px;color:#77776e;text-align:center;letter-spacing:0.06em;text-transform:uppercase;">
+    ${brand} · Maison de Luxe · ${city} · ${email}
+  </div>
+</div>`.trim();
+}
+
+async function copyHtmlEmailToClipboard(subject, plainBody) {
+  const html = buildLuxuryEmailHtml(subject, plainBody);
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      const item = new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([plainBody || ''], { type: 'text/plain' })
+      });
+      await navigator.clipboard.write([item]);
+      return true;
+    }
+  } catch { /* fallback below */ }
+  return false;
+}
+
 function buildGmailComposeUrl(to, subject, body) {
   const params = new URLSearchParams({
     view: 'cm',
     fs: '1',
     to: to || '',
-    su: subject || '',
-    body: body || ''
+    su: subject || ''
   });
+  if (body) params.set('body', body);
   return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+async function openGmailWithLogo(to, subject, plainBody) {
+  const copied = await copyHtmlEmailToClipboard(subject, plainBody);
+  if (copied) {
+    toast('Logo transparent + email HTML copiés ✓ Faites Ctrl+V dans Gmail');
+    window.open(buildGmailComposeUrl(to, subject, ''), '_blank', 'noopener,noreferrer');
+  } else {
+    window.open(buildGmailComposeUrl(to, subject, plainBody), '_blank', 'noopener,noreferrer');
+  }
 }
 
 function renderTemplateText(tplStr, vars) {
@@ -151,19 +208,25 @@ function orderToTemplateVars(order, overrideNote) {
   };
 }
 
-function buildOrderGmailUrl(order, statusOverride, noteOverride, templateKeyOverride = null) {
+function getOrderEmailPayload(order, statusOverride, noteOverride, templateKeyOverride = null) {
   const tplKey = templateKeyOverride || STATUS_TO_TEMPLATE[statusOverride || order.status] || 'order_confirm';
   const tpl = getTemplateByKey(tplKey);
   const vars = orderToTemplateVars(order, noteOverride);
-  return buildGmailComposeUrl(
-    order.customer_email,
-    renderTemplateText(tpl.subject, vars),
-    renderTemplateText(tpl.body, vars)
-  );
+  return {
+    to: order.customer_email,
+    subject: renderTemplateText(tpl.subject, vars),
+    body: renderTemplateText(tpl.body, vars)
+  };
 }
 
-function openGmailTab(url) {
-  window.open(url, '_blank', 'noopener,noreferrer');
+function buildOrderGmailUrl(order, statusOverride, noteOverride, templateKeyOverride = null) {
+  const p = getOrderEmailPayload(order, statusOverride, noteOverride, templateKeyOverride);
+  return buildGmailComposeUrl(p.to, p.subject, p.body);
+}
+
+function openOrderGmailWithLogo(order, statusOverride, noteOverride, templateKeyOverride = null) {
+  const p = getOrderEmailPayload(order, statusOverride, noteOverride, templateKeyOverride);
+  return openGmailWithLogo(p.to, p.subject, p.body);
 }
 
 /* =========================================================
@@ -399,7 +462,7 @@ async function renderOrdersTab(silent = false) {
           <div class="actions-row">
             ${o.status === 'En attente' ? `<button type="button" class="btn-pill btn-lime btn-sm js-validate-gmail" data-id="${o.id}">✓ Valider &amp; ouvrir Gmail ↗</button>` : ''}
             <button type="button" class="btn-pill btn-dark btn-sm js-order-detail" data-id="${o.id}">Détails</button>
-            <a class="btn-pill btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="${esc(buildOrderGmailUrl(o))}">Gmail ↗</a>
+            <button type="button" class="btn-pill btn-outline btn-sm js-order-gmail-direct" data-id="${o.id}">Gmail ↗</button>
           </div>
         </td>
       </tr>
@@ -408,7 +471,7 @@ async function renderOrdersTab(silent = false) {
 
   if (silent && $('#orders-tbody')) {
     $('#orders-tbody').innerHTML = rowsHtml;
-    bindOrderRowEvents();
+    bindOrderRowEvents(orders);
     return;
   }
 
@@ -456,11 +519,15 @@ async function renderOrdersTab(silent = false) {
     };
     renderOrdersTab(false);
   });
-  bindOrderRowEvents();
+  bindOrderRowEvents(orders);
 }
 
-function bindOrderRowEvents() {
+function bindOrderRowEvents(orders = []) {
   $$('.js-order-detail').forEach((b) => b.addEventListener('click', () => openOrderModal(Number(b.dataset.id))));
+  $$('.js-order-gmail-direct').forEach((b) => b.addEventListener('click', () => {
+    const o = orders.find((x) => x.id === Number(b.dataset.id));
+    if (o) openOrderGmailWithLogo(o);
+  }));
   $$('.js-validate-gmail').forEach((b) => b.addEventListener('click', async () => {
     const id = Number(b.dataset.id);
     try {
@@ -468,8 +535,7 @@ function bindOrderRowEvents() {
         method: 'PATCH',
         body: JSON.stringify({ status: 'Confirmée' })
       });
-      toast(`Commande ${order.number} confirmée ✓`);
-      openGmailTab(buildOrderGmailUrl(order, 'Confirmée'));
+      await openOrderGmailWithLogo(order, 'Confirmée');
       renderOrdersTab(false);
       refreshBadges();
     } catch (err) {
@@ -551,8 +617,8 @@ async function openOrderModal(orderId) {
       <div class="actions-row" style="justify-content:space-between;margin-top:6px">
         <div class="actions-row">
           <button type="submit" class="btn-pill btn-dark">Enregistrer &amp; ouvrir Gmail ↗</button>
-          <a id="oe-gmail-direct" class="btn-pill btn-lime" target="_blank" rel="noopener noreferrer" href="${esc(buildOrderGmailUrl(order))}">Envoyer dans Gmail ↗</a>
-          <a id="oe-gmail-info" class="btn-pill btn-outline" target="_blank" rel="noopener noreferrer" href="${esc(buildOrderGmailUrl(order, null, null, 'order_info_request'))}">Demander une info (Gmail) ↗</a>
+          <button type="button" id="oe-gmail-direct" class="btn-pill btn-lime">Envoyer dans Gmail (avec logo) ↗</button>
+          <button type="button" id="oe-gmail-info" class="btn-pill btn-outline">Demander une info (Gmail) ↗</button>
         </div>
         <button type="button" id="oe-delete" class="btn-pill btn-danger btn-sm">Supprimer</button>
       </div>
@@ -568,14 +634,12 @@ async function openOrderModal(orderId) {
 
   openModal(`Commande ${order.number}`, html);
 
-  const syncGmailLinks = () => {
-    const st = $('#oe-status').value;
-    const nt = $('#oe-note').value;
-    $('#oe-gmail-direct').href = buildOrderGmailUrl(order, st, nt);
-    $('#oe-gmail-info').href = buildOrderGmailUrl(order, st, nt, 'order_info_request');
-  };
-  $('#oe-status').addEventListener('change', syncGmailLinks);
-  $('#oe-note').addEventListener('input', syncGmailLinks);
+  $('#oe-gmail-direct').addEventListener('click', () => {
+    openOrderGmailWithLogo(order, $('#oe-status').value, $('#oe-note').value);
+  });
+  $('#oe-gmail-info').addEventListener('click', () => {
+    openOrderGmailWithLogo(order, $('#oe-status').value, $('#oe-note').value, 'order_info_request');
+  });
 
   $('#order-edit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -594,9 +658,10 @@ async function openOrderModal(orderId) {
         method: 'PATCH',
         body: JSON.stringify(payload)
       });
-      toast('Commande mise à jour ✓');
       if (statusOrPayChanged) {
-        openGmailTab(buildOrderGmailUrl(updated, updated.status, updated.note));
+        await openOrderGmailWithLogo(updated, updated.status, updated.note);
+      } else {
+        toast('Commande mise à jour ✓');
       }
       closeModal();
       renderOrdersTab(false);
@@ -885,7 +950,7 @@ async function renderMessagesTab() {
     const m = messages.find((x) => x.id === Number(b.dataset.id));
     if (!m) return;
     const body = `Bonjour ${m.name},\n\nMerci pour votre message.\n\n---\nVotre message :\n> ${m.body}\n---\n\nCordialement,\nDRIP ZONE 221 · Dakar`;
-    openGmailTab(buildGmailComposeUrl(m.email, `Re: ${m.subject || 'DRIP ZONE 221'}`, body));
+    await openGmailWithLogo(m.email, `Re: ${m.subject || 'DRIP ZONE 221'}`, body);
     if (!m.is_read) {
       await api(`/api/admin/messages/${m.id}`, { method: 'PATCH', body: JSON.stringify({ is_read: true }) });
       renderMessagesTab();
@@ -931,7 +996,7 @@ async function renderCustomersTab() {
                 <td><strong>${fmtPrice(c.total_spent)}</strong></td>
                 <td>
                   <div class="actions-row">
-                    <a class="btn-pill btn-lime btn-sm" target="_blank" rel="noopener noreferrer" href="${esc(buildGmailComposeUrl(c.email, 'DRIP ZONE 221 — Conciergerie privée', `Bonjour ${c.name},\n\n`))}">Gmail ↗</a>
+                    <button type="button" class="btn-pill btn-lime btn-sm js-c-gmail" data-id="${c.id}">Gmail ↗</button>
                     <button type="button" class="btn-pill btn-outline btn-sm js-c-edit" data-id="${c.id}">Modifier</button>
                     <button type="button" class="btn-pill btn-danger btn-sm js-c-del" data-id="${c.id}">Supprimer</button>
                   </div>
@@ -948,6 +1013,10 @@ async function renderCustomersTab() {
     app.customerSearch = $('#cust-q').value.trim();
     renderCustomersTab();
   });
+  $$('.js-c-gmail').forEach((b) => b.addEventListener('click', () => {
+    const c = customers.find((x) => x.id === Number(b.dataset.id));
+    if (c) openGmailWithLogo(c.email, 'DRIP ZONE 221 — Conciergerie privée', `Bonjour ${c.name},\n\n`);
+  }));
   $$('.js-c-edit').forEach((b) => b.addEventListener('click', () => {
     const c = customers.find((x) => x.id === Number(b.dataset.id));
     openModal(`Modifier client · ${c.name}`, `
@@ -1009,6 +1078,19 @@ async function renderEmailsTab() {
   $('#admin-view').innerHTML = `
     <div class="card">
       <div class="card-head">
+        <h2>Logo officiel inclus dans chaque email (fond transparent)</h2>
+        <span class="mono-label" style="color:var(--muted)">Copié automatiquement en HTML → Ctrl+V dans Gmail</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:16px;border-radius:14px;background:#ffffff;border:1px solid var(--border)">
+        <img src="/img/logo-email-transparent.png" alt="DRIP ZONE 221" style="height:64px;width:auto;display:block;background:transparent" />
+        <div style="font-size:13px;color:var(--muted);line-height:1.6">
+          À chaque clic sur un bouton <strong>Gmail ↗</strong> (confirmation de commande, expédition, réponse client, test…), votre email complet avec ce <strong>logo sans arrière-plan</strong> est copié au format HTML : il suffit d’appuyer sur <strong>Ctrl+V</strong> dans la fenêtre Gmail qui s’ouvre pour insérer l’image du logo en en-tête.
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
         <h2>Modèles d’emails &amp; Envoi 1-clic Gmail</h2>
         <span class="mono-label" style="color:var(--muted)">Variables : {{number}}, {{total}}, {{subtotal}}, {{shipping}}, {{customer_name}}, {{items}}, {{address}}, {{payment_method}}, {{note}}</span>
       </div>
@@ -1017,6 +1099,7 @@ async function renderEmailsTab() {
           <div class="card-head" style="margin:0">
             <strong>${esc(t.name)} <span class="mono-label" style="color:var(--muted)">(${esc(t.key)})</span></strong>
             <div class="actions-row">
+              <button type="button" class="btn-pill btn-outline btn-sm js-tpl-copy">Copier HTML + logo</button>
               <button type="button" class="btn-pill btn-lime btn-sm js-tpl-test">Tester dans Gmail ↗</button>
               <button type="submit" class="btn-pill btn-dark btn-sm">Enregistrer</button>
             </div>
@@ -1039,10 +1122,16 @@ async function renderEmailsTab() {
   `;
 
   $$('.js-tpl-form').forEach((form) => {
+    form.querySelector('.js-tpl-copy').addEventListener('click', async () => {
+      const su = renderTemplateText(form.subject.value, sampleVars);
+      const bo = renderTemplateText(form.body.value, sampleVars);
+      await copyHtmlEmailToClipboard(su, bo);
+      toast('Email HTML + logo transparent copiés ✓');
+    });
     form.querySelector('.js-tpl-test').addEventListener('click', () => {
       const su = renderTemplateText(form.subject.value, sampleVars);
       const bo = renderTemplateText(form.body.value, sampleVars);
-      openGmailTab(buildGmailComposeUrl(app.settings.email || 'owele60@gmail.com', su, bo));
+      openGmailWithLogo(app.settings.email || 'owele60@gmail.com', su, bo);
     });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
