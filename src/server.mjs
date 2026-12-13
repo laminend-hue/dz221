@@ -690,6 +690,9 @@ export function createAppServer({ dbPath } = {}) {
           if (body.snapchat && /^https?:\/\//i.test(body.snapchat) && !isSafeUrl(body.snapchat)) {
             return sendJson(res, 400, { error: 'URL Snapchat invalide.' });
           }
+          if (body.tiktok && /^https?:\/\//i.test(body.tiktok) && !isSafeUrl(body.tiktok)) {
+            return sendJson(res, 400, { error: 'URL TikTok invalide.' });
+          }
           const updated = saveSettings(db, body);
           recordAudit(db, actor, 'Mise à jour paramètres', 'settings', 'global');
           return sendJson(res, 200, { settings: updated });

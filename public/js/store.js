@@ -263,13 +263,23 @@ function applySettingsToDom(s) {
   const waDigits = String(s.whatsapp || '+221770000000').replace(/[^\d]/g, '');
   $('#contact-whatsapp-link').href = `https://wa.me/${waDigits}?text=${encodeURIComponent(`Bonjour ${brand}, je souhaite des informations sur la collection.`)}`;
 
-  const snapRaw = String(s.snapchat || 'dripzone221').trim();
+  const snapRaw = String(s.snapchat || 'https://snapchat.com/t/gUw4tlYd').trim();
   const snapLink = $('#contact-snapchat-link');
   if (snapLink) {
     const isFullUrl = /^https?:\/\//i.test(snapRaw);
     const snapHandle = snapRaw.replace(/^@/, '');
     snapLink.href = isFullUrl ? snapRaw : `https://www.snapchat.com/add/${encodeURIComponent(snapHandle)}`;
     snapLink.querySelector('span').textContent = isFullUrl ? 'Snapchat' : `Snapchat · @${snapHandle}`;
+  }
+
+  const tiktokRaw = String(s.tiktok || 'https://www.tiktok.com/@dripezone?_r=1&_t=ZS-9CCmrqxwpF6').trim();
+  const tiktokLink = $('#contact-tiktok-link');
+  if (tiktokLink) {
+    const isFullUrl = /^https?:\/\//i.test(tiktokRaw);
+    const tkHandle = tiktokRaw.replace(/^@/, '');
+    tiktokLink.href = isFullUrl ? tiktokRaw : `https://www.tiktok.com/@${encodeURIComponent(tkHandle)}`;
+    const matchHandle = /@([a-zA-Z0-9._]+)/.exec(tiktokRaw);
+    tiktokLink.querySelector('span').textContent = matchHandle ? `TikTok · @${matchHandle[1]}` : 'TikTok';
   }
 }
 
