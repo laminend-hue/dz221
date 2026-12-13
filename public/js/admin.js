@@ -1181,7 +1181,7 @@ async function renderSettingsTab() {
           <div class="field"><label class="mono-label">VILLE / PAYS</label><input name="city" value="${esc(settings.city)}" /></div>
           <div class="field"><label class="mono-label">EMAIL BOUTIQUE (GMAIL)</label><input name="email" type="email" value="${esc(settings.email)}" /></div>
           <div class="field"><label class="mono-label">WHATSAPP</label><input name="whatsapp" value="${esc(settings.whatsapp)}" /></div>
-          <div class="field"><label class="mono-label">INSTAGRAM</label><input name="instagram" value="${esc(settings.instagram)}" /></div>
+          <div class="field"><label class="mono-label">SNAPCHAT (PSEUDO OU LIEN)</label><input name="snapchat" value="${esc(settings.snapchat || 'dripzone221')}" placeholder="dripzone221 ou https://www.snapchat.com/add/..." /></div>
           <div class="field"><label class="mono-label">DEVISE</label><input name="currency" value="${esc(settings.currency)}" /></div>
           <div class="field"><label class="mono-label">FRAIS FORFAITAIRES</label><input name="flat_shipping" type="number" value="${esc(settings.flat_shipping)}" /></div>
           <div class="field"><label class="mono-label">LIVRAISON OFFERTE DÈS</label><input name="free_shipping_threshold" type="number" value="${esc(settings.free_shipping_threshold)}" /></div>
@@ -1232,7 +1232,7 @@ async function renderSettingsTab() {
         city: fd.get('city'),
         email: fd.get('email'),
         whatsapp: fd.get('whatsapp'),
-        instagram: fd.get('instagram'),
+        snapchat: fd.get('snapchat'),
         currency: fd.get('currency'),
         flat_shipping: Number(fd.get('flat_shipping') || 0),
         free_shipping_threshold: Number(fd.get('free_shipping_threshold') || 0),

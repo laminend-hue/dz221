@@ -687,8 +687,8 @@ export function createAppServer({ dbPath } = {}) {
           if (body.email && !isValidEmail(body.email)) {
             return sendJson(res, 400, { error: 'Adresse email boutique invalide.' });
           }
-          if (body.instagram_url && !isSafeUrl(body.instagram_url)) {
-            return sendJson(res, 400, { error: 'URL invalide.' });
+          if (body.snapchat && /^https?:\/\//i.test(body.snapchat) && !isSafeUrl(body.snapchat)) {
+            return sendJson(res, 400, { error: 'URL Snapchat invalide.' });
           }
           const updated = saveSettings(db, body);
           recordAudit(db, actor, 'Mise à jour paramètres', 'settings', 'global');

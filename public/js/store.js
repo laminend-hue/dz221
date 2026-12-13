@@ -262,6 +262,15 @@ function applySettingsToDom(s) {
 
   const waDigits = String(s.whatsapp || '+221770000000').replace(/[^\d]/g, '');
   $('#contact-whatsapp-link').href = `https://wa.me/${waDigits}?text=${encodeURIComponent(`Bonjour ${brand}, je souhaite des informations sur la collection.`)}`;
+
+  const snapRaw = String(s.snapchat || 'dripzone221').trim();
+  const snapLink = $('#contact-snapchat-link');
+  if (snapLink) {
+    const isFullUrl = /^https?:\/\//i.test(snapRaw);
+    const snapHandle = snapRaw.replace(/^@/, '');
+    snapLink.href = isFullUrl ? snapRaw : `https://www.snapchat.com/add/${encodeURIComponent(snapHandle)}`;
+    snapLink.querySelector('span').textContent = isFullUrl ? 'Snapchat' : `Snapchat · @${snapHandle}`;
+  }
 }
 
 /* =========================================================
