@@ -53,18 +53,6 @@
         "label": "Wave (via PayDunya)",
         "enabled": true,
         "instructions": "Paiement instantané et sécurisé par Wave Sénégal via PayDunya. Vous serez redirigé vers la page sécurisée Wave / PayDunya pour confirmer."
-      },
-      {
-        "id": "cod",
-        "label": "Paiement à la livraison",
-        "enabled": true,
-        "instructions": "Réglez en espèces ou via Wave / Orange Money directement à la réception de votre commande à Dakar."
-      },
-      {
-        "id": "transfer",
-        "label": "Virement bancaire / Orange Money manuel",
-        "enabled": true,
-        "instructions": "Après validation de votre commande, notre conciergerie vous transmet les coordonnées par Gmail (owele60@gmail.com)."
       }
     ],
     "paydunya_mode": "sandbox",

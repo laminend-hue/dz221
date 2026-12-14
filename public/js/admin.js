@@ -1071,7 +1071,7 @@ async function renderEmailsTab() {
     customer_name: 'Aminata Ndiaye',
     items: '• Sneaker Dakar Runner 01 (Noir Carbone, 42) × 1 — 145 000 FCFA',
     address: 'Almadies, Route de Ngor, Dakar',
-    payment_method: 'Paiement à la livraison',
+    payment_method: 'Wave (via PayDunya)',
     note: '\nNote : Livraison prévue à 16h.'
   };
 

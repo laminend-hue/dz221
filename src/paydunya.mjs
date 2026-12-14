@@ -2,7 +2,12 @@ import crypto from 'node:crypto';
 
 export function getPaydunyaConfig(settings = {}) {
   const modeRaw = (process.env.PAYDUNYA_MODE || settings.paydunya_mode || 'sandbox').toLowerCase();
-  const mode = modeRaw === 'live' || modeRaw === 'prod' || modeRaw === 'production' ? 'live' : 'sandbox';
+  const mode =
+    modeRaw === 'mock'
+      ? 'mock'
+      : modeRaw === 'live' || modeRaw === 'prod' || modeRaw === 'production'
+        ? 'live'
+        : 'sandbox';
   const masterKey = (process.env.PAYDUNYA_MASTER_KEY || settings.paydunya_master_key || '').trim();
   const privateKey = (process.env.PAYDUNYA_PRIVATE_KEY || settings.paydunya_private_key || '').trim();
   const token = (process.env.PAYDUNYA_TOKEN || settings.paydunya_token || '').trim();
@@ -43,6 +48,14 @@ export async function createPaydunyaInvoice(order, settings, fallbackOrigin = 'h
   }
 
   const siteUrl = cfg.publicBaseUrl || fallbackOrigin.replace(/\/+$/, '');
+  if (cfg.mode === 'mock') {
+    const token = `mock_${order.number}`;
+    return {
+      token,
+      checkout_url: `${siteUrl}/?payment=success&order=${encodeURIComponent(order.number)}`,
+      mode: 'mock'
+    };
+  }
   const brand = settings.brand_name || 'DRIP ZONE 221';
 
   const itemsObj = {};
@@ -106,6 +119,9 @@ export async function confirmPaydunyaInvoice(invoiceToken, settings) {
   const cfg = getPaydunyaConfig(settings);
   if (!cfg.configured) {
     throw new Error('PayDunya non configuré.');
+  }
+  if (cfg.mode === 'mock') {
+    return { ok: true, data: { response_code: '00', status: 'completed' } };
   }
   const res = await fetch(
     `${cfg.baseUrl}/checkout-invoice/confirm/${encodeURIComponent(invoiceToken)}`,

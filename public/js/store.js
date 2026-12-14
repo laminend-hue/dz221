@@ -964,10 +964,18 @@ function renderCheckoutOptions() {
     .join('') || `<option value="Dakar" data-fee="${state.settings.flat_shipping || 0}">Dakar — ${formatPrice(state.settings.flat_shipping || 0)}</option>`;
 
   const pmWrap = $('#co-payment-methods');
-  const methods = (state.settings.payment_methods || []).filter((m) => m.enabled !== false);
+  const methods = (state.settings.payment_methods || []).filter(
+    (m) => m.enabled !== false && !/livraison|^cod$/i.test(String(m.id || '') + ' ' + String(m.label || ''))
+  );
   const effective = methods.length
     ? methods
-    : [{ id: 'cod', label: 'Paiement à la livraison', instructions: 'Règlement à la réception.' }];
+    : [
+        {
+          id: 'paydunya_wave',
+          label: 'Wave (via PayDunya)',
+          instructions: 'Paiement instantané et sécurisé par Wave Sénégal via PayDunya.'
+        }
+      ];
 
   pmWrap.innerHTML = effective
     .map(

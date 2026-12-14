@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createAppServer } from '../src/server.mjs';
+import { saveSettings } from '../src/db.mjs';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD } from '../src/config.mjs';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dz221-e2e-'));
 const tmpDb = path.join(tmpDir, 'test.sqlite');
 
 const { server, db } = createAppServer({ dbPath: tmpDb });
+saveSettings(db, {
+  paydunya_mode: 'mock',
+  paydunya_master_key: 'test_master_key',
+  paydunya_private_key: 'test_priv_key',
+  paydunya_token: 'test_tok'
+});
 
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
@@ -68,14 +76,29 @@ try {
   const initialStock = firstVariant.stock;
   const idemKey = 'test-idem-key-001';
 
-  await test('POST /api/orders déduit le stock atomiquement + Idempotency-Key anti-fuite PII', async () => {
+  await test('POST /api/orders refuse paiement à la livraison + déduit stock atomiquement via PayDunya Wave + IPN SHA-512 + Idempotency-Key', async () => {
+    const rejectedCod = await fetch(`${BASE}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: BASE },
+      body: JSON.stringify({
+        customer_name: 'Fatou Sall',
+        customer_email: 'fatou.sall@example.com',
+        customer_phone: '+221771234567',
+        delivery_zone: 'Almadies / Ngor / Mamelles',
+        address: 'Route des Almadies, Dakar',
+        payment_method: 'Paiement à la livraison',
+        items: [{ variant_id: firstVariant.id, quantity: 1 }]
+      })
+    });
+    assert.equal(rejectedCod.status, 400);
+
     const payload = {
       customer_name: 'Fatou Sall',
       customer_email: 'fatou.sall@example.com',
       customer_phone: '+221771234567',
       delivery_zone: 'Almadies / Ngor / Mamelles',
       address: 'Route des Almadies, Dakar',
-      payment_method: 'Paiement à la livraison',
+      payment_method: 'Wave (via PayDunya)',
       items: [{ variant_id: firstVariant.id, quantity: 2 }]
     };
 
@@ -92,6 +115,8 @@ try {
     const d1 = await res1.json();
     assert.equal(d1.replayed, false);
     assert.ok(d1.order.number.startsWith('DZ221-'));
+    assert.ok(d1.payment_url && d1.payment_url.includes('payment=success'));
+    assert.ok(d1.payment_token);
     createdOrderId = d1.order.id;
 
     // Vérifier déduction stock
@@ -99,6 +124,32 @@ try {
     const pData = await pRes.json();
     const updatedVar = pData.product.colors[0].variants.find((v) => v.id === firstVariant.id);
     assert.equal(updatedVar.stock, initialStock - 2);
+
+    // Faux hash IPN -> 401
+    const badIpn = await fetch(`${BASE}/api/payments/paydunya/ipn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ invoice_token: d1.payment_token, hash: 'deadbeef' })
+    });
+    assert.equal(badIpn.status, 401);
+
+    // Vrai hash IPN SHA-512 -> marque commande Payée & Confirmée
+    const validHash = crypto
+      .createHash('sha512')
+      .update('test_master_key' + d1.payment_token)
+      .digest('hex');
+    const okIpn = await fetch(`${BASE}/api/payments/paydunya/ipn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        invoice_token: d1.payment_token,
+        hash: validHash,
+        data: { custom_data: { order_number: d1.order.number } }
+      })
+    });
+    assert.equal(okIpn.status, 200);
+    const ipnJson = await okIpn.json();
+    assert.equal(ipnJson.status, 'completed');
 
     // Replay Idempotency-Key : pas de fuite PII (nom/email/tél/adresse absents)
     const res2 = await fetch(`${BASE}/api/orders`, {
