@@ -29,7 +29,12 @@ npm start
 | `DB_PATH` | `./data/dripzone221.sqlite` | Chemin du fichier SQLite (WAL) |
 | `UPLOADS_DIR` | `./uploads` | Dossier des images uploadées (servies avec CSP `sandbox`) |
 | `ADMIN_EMAIL` | `owele60@gmail.com` | Email du compte Owner créé au premier démarrage |
-| `ADMIN_PASSWORD` | `DripZone221#Admin` | Mot de passe initial Owner (utilisé uniquement si la table `admins` est vide) |
+| `ADMIN_PASSWORD` | `2212429391` | Mot de passe initial Owner (utilisé uniquement si la table `admins` est vide) |
+| `PAYDUNYA_MODE` | `sandbox` | `sandbox` (test) ou `live` (production) pour Wave via PayDunya |
+| `PAYDUNYA_MASTER_KEY` | *(vide)* | Clé principale PayDunya (ou renseignée dans Admin → Paramètres) |
+| `PAYDUNYA_PRIVATE_KEY` | *(vide)* | Clé privée PayDunya (`test_private_...` / `live_private_...`) |
+| `PAYDUNYA_TOKEN` | *(vide)* | Token d'application PayDunya |
+| `PUBLIC_BASE_URL` | *(auto)* | URL publique HTTPS du site pour le webhook IPN `/api/payments/paydunya/ipn` |
 
 ## 3. Déploiement Docker (non-root + volume `/data` + HEALTHCHECK)
 

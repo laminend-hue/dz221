@@ -1089,6 +1089,14 @@ function initFormsAndOverlays() {
       trackEvent('purchase', null, { order_number: data.order.number, total: data.order.total });
       state.cart = [];
       saveCart();
+
+      // Si paiement Wave via PayDunya : redirection directe vers la page sécurisée PayDunya
+      if (data.payment_url) {
+        showToast('Redirection vers Wave / PayDunya…');
+        window.location.href = data.payment_url;
+        return;
+      }
+
       await loadStorefront(false);
 
       $('#confirm-number').textContent = data.order.number;
@@ -1152,6 +1160,42 @@ async function loadStorefront(rebuildStage = true) {
   if (rebuildStage) buildStageDom();
 }
 
+async function handlePaydunyaReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const payState = params.get('payment');
+  const orderNum = params.get('order') || '';
+  const token = params.get('token') || '';
+  if (!payState) return;
+
+  window.history.replaceState({}, '', window.location.pathname);
+
+  if (payState === 'cancel') {
+    showToast(`Paiement Wave annulé pour la commande ${orderNum}.`);
+    return;
+  }
+
+  if (payState === 'success' && (orderNum || token)) {
+    try {
+      const qs = new URLSearchParams();
+      if (orderNum) qs.set('order', orderNum);
+      if (token) qs.set('token', token);
+      const res = await fetch(`/api/payments/paydunya/verify?${qs.toString()}`);
+      const data = await res.json();
+      if (res.ok) {
+        $('#confirm-number').textContent = data.order_number || orderNum;
+        $('#confirm-text').textContent = data.paid
+          ? 'Votre paiement Wave via PayDunya est confirmé ✓ Votre commande DRIP ZONE 221 est validée.'
+          : 'Votre commande est enregistrée et en attente de confirmation Wave / PayDunya.';
+        $('#confirm-total').textContent = `TOTAL : ${formatPrice(data.total || 0)}`;
+        setCartStep(3);
+        openOverlay('cart');
+      }
+    } catch {
+      showToast('Retour PayDunya reçu.');
+    }
+  }
+}
+
 async function boot() {
   loadCart();
   initIntroAndLoader();
@@ -1159,6 +1203,7 @@ async function boot() {
   initStageInteractions();
   initFormsAndOverlays();
   await loadStorefront(true);
+  await handlePaydunyaReturn();
   trackEvent('visit');
 }
 

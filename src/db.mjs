@@ -205,6 +205,15 @@ function initSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
   `);
+
+  // Migration douce pour colonnes PayDunya / Wave sur bases existantes
+  const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+  if (!orderCols.includes('payment_provider')) {
+    db.exec("ALTER TABLE orders ADD COLUMN payment_provider TEXT NOT NULL DEFAULT '';");
+  }
+  if (!orderCols.includes('payment_token')) {
+    db.exec("ALTER TABLE orders ADD COLUMN payment_token TEXT NOT NULL DEFAULT '';");
+  }
 }
 
 export function slugify(text) {
@@ -810,6 +819,45 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
     db.exec('ROLLBACK');
     throw err;
   }
+}
+
+export function setOrderPaymentToken(db, orderId, provider, token) {
+  db.prepare(
+    "UPDATE orders SET payment_provider = ?, payment_token = ?, updated_at = datetime('now') WHERE id = ?"
+  ).run(String(provider || ''), String(token || ''), Number(orderId));
+}
+
+export function markOrderPaidByPaydunya(db, token, orderNumber = '') {
+  const order = token
+    ? db.prepare('SELECT * FROM orders WHERE payment_token = ?').get(String(token))
+    : null;
+  const target = order || (orderNumber ? db.prepare('SELECT * FROM orders WHERE number = ?').get(String(orderNumber)) : null);
+  if (!target) return null;
+  if (target.payment_status === 'Payée') {
+    return { alreadyPaid: true, order: target };
+  }
+  const nextStatus = target.status === 'En attente' ? 'Confirmée' : target.status;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      "UPDATE orders SET payment_status = 'Payée', status = ?, updated_at = datetime('now') WHERE id = ?"
+    ).run(nextStatus, target.id);
+    db.prepare(
+      'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(
+      target.id,
+      'Paiement Wave confirmé via PayDunya',
+      target.status,
+      nextStatus,
+      `Token PayDunya : ${token || target.payment_token}`,
+      'paydunya-ipn'
+    );
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { alreadyPaid: false, order: db.prepare('SELECT * FROM orders WHERE id = ?').get(target.id) };
 }
 
 export function getOrderDetails(db, id) {

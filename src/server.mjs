@@ -25,11 +25,19 @@ import {
   getProductById,
   getSettings,
   listProducts,
+  markOrderPaidByPaydunya,
   recordAudit,
   saveSettings,
+  setOrderPaymentToken,
   updateOrderAdmin,
   updateProduct
 } from './db.mjs';
+import {
+  confirmPaydunyaInvoice,
+  createPaydunyaInvoice,
+  getPaydunyaConfig,
+  verifyPaydunyaIpnHash
+} from './paydunya.mjs';
 import {
   applySecurityHeaders,
   buildSessionCookie,
@@ -248,13 +256,19 @@ export function createAppServer({ dbPath } = {}) {
         const category = url.searchParams.get('category') || '';
         const products = listProducts(db, { activeOnly: true, category });
         const settings = getSettings(db);
-        // Ne pas exposer smtp_* côté boutique publique
+        // Ne jamais exposer les clés privées SMTP ou PayDunya côté boutique publique
         const publicSettings = { ...settings };
         delete publicSettings.smtp_host;
         delete publicSettings.smtp_port;
         delete publicSettings.smtp_user;
         delete publicSettings.smtp_secure;
         delete publicSettings.smtp_enabled;
+        delete publicSettings.paydunya_master_key;
+        delete publicSettings.paydunya_private_key;
+        delete publicSettings.paydunya_token;
+        const pdCfg = getPaydunyaConfig(settings);
+        publicSettings.paydunya_configured = pdCfg.configured;
+        publicSettings.paydunya_mode = pdCfg.mode;
         return sendJson(res, 200, {
           settings: publicSettings,
           categories: ['Tout', 'Vêtements', 'Sneakers', 'Accessoires'],
@@ -282,12 +296,112 @@ export function createAppServer({ dbPath } = {}) {
         if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
         const body = await readJsonBody(req);
         const idemKey = sanitizeText(req.headers['idempotency-key'] || body.idempotency_key || '', 120);
+        const isPaydunyaWave = /paydunya/i.test(String(body.payment_method || ''));
+        const settings = getSettings(db);
+        if (isPaydunyaWave && !getPaydunyaConfig(settings).configured) {
+          return sendJson(res, 400, {
+            error:
+              'Le paiement Wave via PayDunya n’est pas encore activé (clés PayDunya non renseignées dans Admin → Paramètres).'
+          });
+        }
         try {
           const result = createOrderAtomic(db, body, idemKey || null);
+          if (isPaydunyaWave && !result.replayed) {
+            try {
+              const proto = req.headers['x-forwarded-proto'] || 'http';
+              const fallbackOrigin = `${proto}://${req.headers.host || '127.0.0.1:3000'}`;
+              const inv = await createPaydunyaInvoice(result.order, settings, fallbackOrigin);
+              setOrderPaymentToken(db, result.order.id, 'paydunya_wave', inv.token);
+              result.payment_url = inv.checkout_url;
+              result.payment_token = inv.token;
+              result.payment_mode = inv.mode;
+            } catch (pdErr) {
+              // Annule proprement la commande + restitue le stock si PayDunya rejette la facture
+              try { deleteOrderAdmin(db, result.order.id); } catch { /* ignore */ }
+              return sendJson(res, 502, { error: pdErr.message });
+            }
+          }
           return sendJson(res, result.replayed ? 200 : 201, result);
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
         }
+      }
+
+      // --- WEBHOOK IPN PAYDUNYA (WAVE SÉNÉGAL) ---
+      if (pathname === '/api/payments/paydunya/ipn' && method === 'POST') {
+        const rawBuf = await readBodyBuffer(req, MAX_JSON_BYTES);
+        const rawStr = rawBuf.toString('utf8');
+        let receivedHash = '';
+        let invoiceToken = '';
+        let orderNumber = '';
+
+        const ct = (req.headers['content-type'] || '').toLowerCase();
+        if (ct.includes('application/json')) {
+          try {
+            const j = JSON.parse(rawStr);
+            receivedHash = j?.data?.hash || j?.hash || '';
+            invoiceToken = j?.data?.invoice?.token || j?.invoice_token || j?.token || '';
+            orderNumber = j?.data?.custom_data?.order_number || '';
+          } catch { /* ignore */ }
+        } else {
+          const params = new URLSearchParams(rawStr);
+          receivedHash = params.get('data[hash]') || params.get('hash') || '';
+          invoiceToken = params.get('data[invoice][token]') || params.get('invoice_token') || params.get('token') || '';
+          orderNumber = params.get('data[custom_data][order_number]') || '';
+        }
+
+        const settings = getSettings(db);
+        const cfg = getPaydunyaConfig(settings);
+        if (!cfg.configured || !verifyPaydunyaIpnHash(receivedHash, invoiceToken, cfg.masterKey)) {
+          return sendJson(res, 401, { error: 'Signature IPN PayDunya invalide.' });
+        }
+        if (!invoiceToken) {
+          return sendJson(res, 400, { error: 'Token de facture manquant.' });
+        }
+
+        const check = await confirmPaydunyaInvoice(invoiceToken, settings);
+        if (check.ok && check.data?.status === 'completed') {
+          const ordNum = check.data?.custom_data?.order_number || orderNumber;
+          markOrderPaidByPaydunya(db, invoiceToken, ordNum);
+          return sendJson(res, 200, { ok: true, status: 'completed' });
+        }
+        return sendJson(res, 200, { ok: true, status: check.data?.status || 'pending' });
+      }
+
+      // --- VÉRIFICATION RETOUR CLIENT PAYDUNYA ---
+      if (pathname === '/api/payments/paydunya/verify' && method === 'GET') {
+        const orderNum = sanitizeText(url.searchParams.get('order') || '', 60);
+        const tokenParam = sanitizeText(url.searchParams.get('token') || '', 120);
+        const row = tokenParam
+          ? db.prepare('SELECT number, status, payment_status, payment_token, total FROM orders WHERE payment_token = ?').get(tokenParam)
+          : orderNum
+            ? db.prepare('SELECT number, status, payment_status, payment_token, total FROM orders WHERE number = ?').get(orderNum)
+            : null;
+        if (!row) return sendJson(res, 404, { error: 'Commande introuvable.' });
+
+        if (row.payment_status !== 'Payée' && row.payment_token) {
+          try {
+            const settings = getSettings(db);
+            const check = await confirmPaydunyaInvoice(row.payment_token, settings);
+            if (check.ok && check.data?.status === 'completed') {
+              markOrderPaidByPaydunya(db, row.payment_token, row.number);
+              return sendJson(res, 200, {
+                paid: true,
+                order_number: row.number,
+                status: 'Confirmée',
+                payment_status: 'Payée',
+                total: row.total
+              });
+            }
+          } catch { /* ignore */ }
+        }
+        return sendJson(res, 200, {
+          paid: row.payment_status === 'Payée',
+          order_number: row.number,
+          status: row.status,
+          payment_status: row.payment_status,
+          total: row.total
+        });
       }
 
       if (pathname === '/api/messages' && method === 'POST') {

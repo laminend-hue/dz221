@@ -49,6 +49,12 @@
     ],
     "payment_methods": [
       {
+        "id": "paydunya_wave",
+        "label": "Wave (via PayDunya)",
+        "enabled": true,
+        "instructions": "Paiement instantané et sécurisé par Wave Sénégal via PayDunya. Vous serez redirigé vers la page sécurisée Wave / PayDunya pour confirmer."
+      },
+      {
         "id": "cod",
         "label": "Paiement à la livraison",
         "enabled": true,
@@ -56,11 +62,16 @@
       },
       {
         "id": "transfer",
-        "label": "Virement bancaire / Wave / Orange Money",
+        "label": "Virement bancaire / Orange Money manuel",
         "enabled": true,
-        "instructions": "Après validation de votre commande, notre conciergerie vous transmet les coordonnées Wave, Orange Money ou RIB par Gmail (owele60@gmail.com)."
+        "instructions": "Après validation de votre commande, notre conciergerie vous transmet les coordonnées par Gmail (owele60@gmail.com)."
       }
     ],
+    "paydunya_mode": "sandbox",
+    "paydunya_master_key": "",
+    "paydunya_private_key": "",
+    "paydunya_token": "",
+    "public_base_url": "",
     "terms": "Chaque pièce DRIP ZONE 221 est contrôlée individuellement à notre atelier de Dakar avant expédition. Échange de taille possible sous 7 jours dans l'état d'origine avec étiquette intacte.",
     "hero_kicker": "DAKAR · MAISON DE LUXE · DEPUIS 2026",
     "hero_title": "DRIP ZONE 221",

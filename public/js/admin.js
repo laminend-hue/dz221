@@ -1190,6 +1190,35 @@ async function renderSettingsTab() {
       </div>
 
       <div class="card">
+        <div class="card-head">
+          <h2>Paiement Wave via PayDunya</h2>
+          <span class="status-pill ${settings.paydunya_master_key && settings.paydunya_private_key && settings.paydunya_token ? 'st-delivered' : 'st-pending'}">
+            ${settings.paydunya_master_key && settings.paydunya_private_key && settings.paydunya_token ? `Actif · ${(settings.paydunya_mode || 'sandbox').toUpperCase()}` : 'Clés à renseigner'}
+          </span>
+        </div>
+        <div class="form-grid-3">
+          <div class="field">
+            <label class="mono-label">MODE PAYDUNYA</label>
+            <select name="paydunya_mode">
+              <option value="sandbox" ${(settings.paydunya_mode || 'sandbox') === 'sandbox' ? 'selected' : ''}>Sandbox (Test)</option>
+              <option value="live" ${settings.paydunya_mode === 'live' ? 'selected' : ''}>Production (Live)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="mono-label">URL PUBLIQUE DU SITE (HTTPS)</label>
+            <input name="public_base_url" value="${esc(settings.public_base_url || '')}" placeholder="https://votre-domaine.com" />
+          </div>
+          <div class="field">
+            <label class="mono-label">URL IPN À COLLER DANS PAYDUNYA</label>
+            <input type="text" readonly value="${esc((settings.public_base_url || window.location.origin).replace(/\/+$/, ''))}/api/payments/paydunya/ipn" />
+          </div>
+          <div class="field"><label class="mono-label">PAYDUNYA MASTER KEY</label><input name="paydunya_master_key" type="password" value="${esc(settings.paydunya_master_key || '')}" placeholder="Clé principale (Master Key)" /></div>
+          <div class="field"><label class="mono-label">PAYDUNYA PRIVATE KEY</label><input name="paydunya_private_key" type="password" value="${esc(settings.paydunya_private_key || '')}" placeholder="test_private_... ou live_private_..." /></div>
+          <div class="field"><label class="mono-label">PAYDUNYA TOKEN</label><input name="paydunya_token" type="password" value="${esc(settings.paydunya_token || '')}" placeholder="Token d'application PayDunya" /></div>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="card-head"><h2>Zones de livraison &amp; Paiement (JSON)</h2></div>
         <div class="form-grid-2">
           <div class="field">
@@ -1240,6 +1269,11 @@ async function renderSettingsTab() {
         free_shipping_threshold: Number(fd.get('free_shipping_threshold') || 0),
         delivery_zones: JSON.parse(fd.get('delivery_zones') || '[]'),
         payment_methods: JSON.parse(fd.get('payment_methods') || '[]'),
+        paydunya_mode: fd.get('paydunya_mode') || 'sandbox',
+        public_base_url: fd.get('public_base_url') || '',
+        paydunya_master_key: fd.get('paydunya_master_key') || '',
+        paydunya_private_key: fd.get('paydunya_private_key') || '',
+        paydunya_token: fd.get('paydunya_token') || '',
         terms: fd.get('terms'),
         hero_kicker: fd.get('hero_kicker'),
         hero_title: fd.get('hero_title'),
