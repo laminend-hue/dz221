@@ -116,7 +116,7 @@ function initSchema(db) {
       address TEXT NOT NULL DEFAULT '',
       city TEXT NOT NULL DEFAULT 'Dakar',
       delivery_zone TEXT NOT NULL DEFAULT '',
-      payment_method TEXT NOT NULL DEFAULT 'Wave (via PayDunya)',
+      payment_method TEXT NOT NULL DEFAULT 'Flutterwave',
       payment_status TEXT NOT NULL DEFAULT 'En attente',
       status TEXT NOT NULL DEFAULT 'En attente',
       subtotal INTEGER NOT NULL DEFAULT 0,
@@ -206,7 +206,7 @@ function initSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
   `);
 
-  // Migration douce pour colonnes PayDunya / Wave sur bases existantes
+  // Migration douce pour colonnes de paiement sur bases existantes
   const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
   if (!orderCols.includes('payment_provider')) {
     db.exec("ALTER TABLE orders ADD COLUMN payment_provider TEXT NOT NULL DEFAULT '';");
@@ -214,14 +214,19 @@ function initSchema(db) {
   if (!orderCols.includes('payment_token')) {
     db.exec("ALTER TABLE orders ADD COLUMN payment_token TEXT NOT NULL DEFAULT '';");
   }
-  if (!orderCols.includes('disburse_status')) {
-    db.exec("ALTER TABLE orders ADD COLUMN disburse_status TEXT NOT NULL DEFAULT '';");
+  if (!orderCols.includes('payment_tx_id')) {
+    db.exec("ALTER TABLE orders ADD COLUMN payment_tx_id TEXT NOT NULL DEFAULT '';");
   }
-  if (!orderCols.includes('disburse_token')) {
-    db.exec("ALTER TABLE orders ADD COLUMN disburse_token TEXT NOT NULL DEFAULT '';");
+  if (!orderCols.includes('payment_reference')) {
+    db.exec("ALTER TABLE orders ADD COLUMN payment_reference TEXT NOT NULL DEFAULT '';");
   }
-  if (!orderCols.includes('disburse_error')) {
-    db.exec("ALTER TABLE orders ADD COLUMN disburse_error TEXT NOT NULL DEFAULT '';");
+  for (const col of ['payout_status', 'payout_ref', 'payout_error']) {
+    if (!orderCols.includes(col)) {
+      db.exec(`ALTER TABLE orders ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
+    }
+  }
+  if (!orderCols.includes('payment_last_error')) {
+    db.exec("ALTER TABLE orders ADD COLUMN payment_last_error TEXT NOT NULL DEFAULT '';");
   }
 }
 
@@ -654,11 +659,11 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
   const address = sanitizeText(payload.address, 300);
   const city = sanitizeText(payload.city || 'Dakar', 80);
   const deliveryZone = sanitizeText(payload.delivery_zone, 120);
-  const rawPm = sanitizeText(payload.payment_method || 'Wave (via PayDunya)', 100);
-  if (rawPm !== 'Wave (via PayDunya)') {
-    throw new Error('Seul le paiement Wave (via PayDunya) est accepté.');
+  const rawPm = sanitizeText(payload.payment_method || 'Flutterwave', 100);
+  if (rawPm !== 'Flutterwave' && rawPm !== 'Flutterwave (Wave · Mobile Money · Cartes)') {
+    throw new Error('Seul le paiement en ligne via Flutterwave est accepté.');
   }
-  const paymentMethod = 'Wave (via PayDunya)';
+  const paymentMethod = 'Flutterwave';
   const note = sanitizeText(payload.note, 600);
   const items = Array.isArray(payload.items) ? payload.items : [];
 
@@ -843,86 +848,188 @@ export function setOrderPaymentToken(db, orderId, provider, token) {
   ).run(String(provider || ''), String(token || ''), Number(orderId));
 }
 
-export function markOrderPaidByPaydunya(db, token, orderNumber = '') {
-  const order = token
-    ? db.prepare('SELECT * FROM orders WHERE payment_token = ?').get(String(token))
+export function findOrderByPaymentRef(db, { txRef = '', orderNumber = '' } = {}) {
+  const cleanRef = String(txRef || '').trim();
+  const rawOrderNum = String(orderNumber || '').trim().toUpperCase();
+  const derivedOrderNum =
+    rawOrderNum ||
+    ((cleanRef.match(/^(DZ221-\d+)/i) || [])[1] || '').toUpperCase();
+
+  let target = cleanRef
+    ? db.prepare('SELECT * FROM orders WHERE payment_token = ?').get(cleanRef)
     : null;
-  const target = order || (orderNumber ? db.prepare('SELECT * FROM orders WHERE number = ?').get(String(orderNumber)) : null);
-  if (!target) return null;
-  if (target.payment_status === 'Payée') {
-    return { alreadyPaid: true, order: target };
+  if (!target && derivedOrderNum) {
+    target = db.prepare('SELECT * FROM orders WHERE number = ?').get(derivedOrderNum);
   }
-  const nextStatus = target.status === 'En attente' ? 'Confirmée' : target.status;
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.prepare(
-      "UPDATE orders SET payment_status = 'Payée', status = ?, updated_at = datetime('now') WHERE id = ?"
-    ).run(nextStatus, target.id);
-    db.prepare(
-      'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(
-      target.id,
-      'Paiement Wave confirmé via PayDunya',
-      target.status,
-      nextStatus,
-      `Token PayDunya : ${token || target.payment_token}`,
-      'paydunya-ipn'
-    );
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-  return { alreadyPaid: false, order: db.prepare('SELECT * FROM orders WHERE id = ?').get(target.id) };
+  return target || null;
 }
 
-export function claimOrderForDisburse(db, orderId) {
+export function applyFlutterwavePaymentResult(
+  db,
+  {
+    txRef = '',
+    orderNumber = '',
+    transactionId = '',
+    flwRef = '',
+    status = 'pending',
+    amount = 0,
+    currency = '',
+    paymentType = '',
+    source = 'flutterwave-verify',
+    reason = ''
+  }
+) {
+  const initialTarget = findOrderByPaymentRef(db, { txRef, orderNumber });
+  if (!initialTarget) return null;
+
+  const outcome = String(status || 'pending').trim().toLowerCase();
+  const cleanTxRef = String(txRef || '').trim();
+  const cleanTxId = String(transactionId || '').trim();
+  const cleanFlwRef = String(flwRef || '').trim();
+  const cleanCurrency = String(currency || '').trim().toUpperCase();
+  const numericAmount = Number(amount || 0);
+  const cleanActor = sanitizeText(source, 80) || 'flutterwave';
+
   db.exec('BEGIN IMMEDIATE');
   try {
-    const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(orderId));
-    if (
-      !row ||
-      row.disburse_status === 'En cours' ||
-      row.disburse_status === 'Effectué' ||
-      RESTOCK_STATUSES.has(row.status)
-    ) {
+    const target = db.prepare('SELECT * FROM orders WHERE id = ?').get(initialTarget.id);
+    if (!target) {
       db.exec('COMMIT');
       return null;
     }
+
+    if (target.payment_status === 'Payée') {
+      db.exec('COMMIT');
+      return {
+        ok: true,
+        alreadyPaid: true,
+        outcome: 'successful',
+        order: target
+      };
+    }
+
+    if (outcome === 'successful') {
+      if (cleanCurrency !== 'XOF' || !Number.isFinite(numericAmount) || numericAmount < Number(target.total)) {
+        const mismatchMsg = `Montant ou devise invalide (reçu: ${numericAmount} ${cleanCurrency || '?'}, attendu: ${target.total} XOF)`;
+        db.prepare(
+          "UPDATE orders SET payment_provider = 'flutterwave', payment_last_error = ?, updated_at = datetime('now') WHERE id = ?"
+        ).run(mismatchMsg.slice(0, 240), target.id);
+        db.prepare(
+          'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
+        ).run(
+          target.id,
+          'Paiement Flutterwave rejeté (contrôle serveur)',
+          target.status,
+          target.status,
+          mismatchMsg,
+          cleanActor
+        );
+        db.exec('COMMIT');
+        return {
+          ok: false,
+          alreadyPaid: false,
+          amountMismatch: true,
+          outcome: 'failed',
+          error: mismatchMsg,
+          order: db.prepare('SELECT * FROM orders WHERE id = ?').get(target.id)
+        };
+      }
+
+      const nextStatus = target.status === 'En attente' ? 'Confirmée' : target.status;
+      db.prepare(
+        `UPDATE orders
+         SET payment_provider = 'flutterwave',
+             payment_token = COALESCE(NULLIF(?, ''), payment_token),
+             payment_tx_id = COALESCE(NULLIF(?, ''), payment_tx_id),
+             payment_reference = COALESCE(NULLIF(?, ''), payment_reference),
+             payment_last_error = '',
+             payment_status = 'Payée',
+             status = ?,
+             updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(cleanTxRef, cleanTxId, cleanFlwRef, nextStatus, target.id);
+
+      const detailNote = `Transaction #${cleanTxId || '-'} · Réf ${cleanFlwRef || cleanTxRef || '-'} (${paymentType || 'checkout'})`;
+      db.prepare(
+        'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
+      ).run(
+        target.id,
+        'Paiement confirmé via Flutterwave',
+        target.status,
+        nextStatus,
+        detailNote,
+        cleanActor
+      );
+      db.exec('COMMIT');
+      return {
+        ok: true,
+        alreadyPaid: false,
+        outcome: 'successful',
+        order: db.prepare('SELECT * FROM orders WHERE id = ?').get(target.id)
+      };
+    }
+
+    if (outcome === 'failed' || outcome === 'cancelled') {
+      const nextPaymentStatus = outcome === 'cancelled' ? 'Annulée' : 'Échouée';
+      const defaultMsg =
+        outcome === 'cancelled'
+          ? 'Paiement annulé lors du passage sur Flutterwave.'
+          : 'Paiement refusé ou échoué sur Flutterwave.';
+      const errMsg = sanitizeText(reason || defaultMsg, 240);
+
+      db.prepare(
+        `UPDATE orders
+         SET payment_provider = 'flutterwave',
+             payment_tx_id = COALESCE(NULLIF(?, ''), payment_tx_id),
+             payment_reference = COALESCE(NULLIF(?, ''), payment_reference),
+             payment_last_error = ?,
+             payment_status = ?,
+             updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(cleanTxId, cleanFlwRef, errMsg, nextPaymentStatus, target.id);
+
+      if (target.payment_status !== nextPaymentStatus) {
+        db.prepare(
+          'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
+        ).run(
+          target.id,
+          outcome === 'cancelled' ? 'Paiement Flutterwave annulé' : 'Paiement Flutterwave échoué',
+          target.status,
+          target.status,
+          errMsg,
+          cleanActor
+        );
+      }
+      db.exec('COMMIT');
+      return {
+        ok: false,
+        alreadyPaid: false,
+        outcome,
+        order: db.prepare('SELECT * FROM orders WHERE id = ?').get(target.id)
+      };
+    }
+
+    // Statut en attente (pending)
     db.prepare(
-      "UPDATE orders SET disburse_status = 'En cours', disburse_error = '', updated_at = datetime('now') WHERE id = ?"
-    ).run(row.id);
+      `UPDATE orders
+       SET payment_provider = 'flutterwave',
+           payment_tx_id = COALESCE(NULLIF(?, ''), payment_tx_id),
+           payment_status = 'En attente',
+           updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(cleanTxId, target.id);
+
     db.exec('COMMIT');
-    return row;
+    return {
+      ok: false,
+      alreadyPaid: false,
+      outcome: 'pending',
+      order: db.prepare('SELECT * FROM orders WHERE id = ?').get(target.id)
+    };
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
   }
-}
-
-export function finalizeOrderDisburse(db, orderId, { ok, token = '', error = '', actorEmail = 'paydunya-disburse' }) {
-  const cur = db.prepare('SELECT status, disburse_token FROM orders WHERE id = ?').get(Number(orderId));
-  if (!cur) return null;
-  const nextDisburseStatus = ok ? 'Effectué' : 'Erreur';
-  const nextToken = token || cur.disburse_token || '';
-  const nextErr = ok ? '' : String(error || '').slice(0, 300);
-
-  db.prepare(
-    "UPDATE orders SET disburse_status = ?, disburse_token = ?, disburse_error = ?, updated_at = datetime('now') WHERE id = ?"
-  ).run(nextDisburseStatus, nextToken, nextErr, Number(orderId));
-
-  db.prepare(
-    'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(
-    Number(orderId),
-    ok ? 'Retrait auto Wave effectué via PayDunya' : 'Échec retrait auto Wave',
-    cur.status,
-    cur.status,
-    ok ? `Disburse Token : ${nextToken}` : nextErr,
-    actorEmail
-  );
-
-  return db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(orderId));
 }
 
 export function getOrderDetails(db, id) {
@@ -1136,4 +1243,22 @@ export function getDashboardData(db, period = 'day') {
       abandoned_carts: abandonedCarts
     }
   };
+}
+
+export function claimOrderPayout(db, orderId) {
+  const r = db
+    .prepare("UPDATE orders SET payout_status = 'En cours', payout_error = '' WHERE id = ? AND payment_status = 'Payée' AND payout_status IN ('', 'Erreur')")
+    .run(Number(orderId));
+  if (!r.changes) return null;
+  return db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(orderId));
+}
+
+export function finalizeOrderPayout(db, orderId, { ok, ref = '', error = '' }) {
+  const cur = db.prepare('SELECT status FROM orders WHERE id = ?').get(Number(orderId));
+  if (!cur) return;
+  const errTxt = ok ? '' : String(error || '').slice(0, 240);
+  db.prepare('UPDATE orders SET payout_status = ?, payout_ref = ?, payout_error = ? WHERE id = ?')
+    .run(ok ? 'Envoyé' : 'Erreur', String(ref || ''), errTxt, Number(orderId));
+  db.prepare('INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(Number(orderId), ok ? 'Versement automatique vers mon Wave' : 'Échec versement vers mon Wave', cur.status, cur.status, ok ? 'Réf ' + ref : errTxt, 'système');
 }

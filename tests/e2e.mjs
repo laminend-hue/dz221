@@ -1,25 +1,29 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createAppServer } from '../src/server.mjs';
 import { saveSettings } from '../src/db.mjs';
+import { getFlutterwaveConfig } from '../src/flutterwave.mjs';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD } from '../src/config.mjs';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dz221-e2e-'));
 const tmpDb = path.join(tmpDir, 'test.sqlite');
+const mockTransactions = {};
 
-const { server, db } = createAppServer({ dbPath: tmpDb });
-saveSettings(db, {
-  paydunya_mode: 'mock',
-  paydunya_auto_withdraw: true,
-  paydunya_withdraw_phone: '+221771112233',
-  paydunya_master_key: 'test_master_key',
-  paydunya_private_key: 'test_priv_key',
-  paydunya_token: 'test_tok'
+const { server, db } = createAppServer({
+  dbPath: tmpDb,
+  flwConfig: {
+    env: 'mock',
+    publicKey: 'FLWPUBK_TEST-mock',
+    secretKey: 'FLWSECK_TEST-mock',
+    webhookHash: 'mock_webhook_hash_123',
+    publicBaseUrl: '',
+    mockTransactions
+  }
 });
 
+saveSettings(db, { auto_payout: true, owner_wave_phone: '+221771112233', owner_wave_name: 'Owele' });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
 const BASE = `http://127.0.0.1:${port}`;
@@ -62,12 +66,21 @@ try {
 
   let firstProduct = null;
   let firstVariant = null;
-  await test('GET /api/storefront retourne le catalogue seedé', async () => {
+  await test('GET /api/storefront & route /payment/return (aucune clé secrète exposée)', async () => {
+    const returnPage = await fetch(`${BASE}/payment/return?status=cancelled&tx_ref=DZ221-TEST`);
+    assert.equal(returnPage.status, 200);
+    assert.ok((returnPage.headers.get('content-type') || '').includes('text/html'));
+
     const res = await fetch(`${BASE}/api/storefront`);
     assert.equal(res.status, 200);
-    const data = await res.json();
+    const raw = await res.text();
+    assert.ok(!raw.includes('FLWSECK_'));
+    assert.ok(!raw.includes('mock_webhook_hash_123'));
+    const data = JSON.parse(raw);
     assert.equal(data.settings.brand_name, 'DRIP ZONE 221');
     assert.equal(data.settings.email, 'owele60@gmail.com');
+    assert.equal(data.settings.flutterwave_configured, true);
+    assert.equal(data.settings.flutterwave_mode, 'mock');
     assert.ok(data.products.length >= 6);
     firstProduct = data.products[0];
     firstVariant = firstProduct.colors[0].variants[0];
@@ -78,7 +91,7 @@ try {
   const initialStock = firstVariant.stock;
   const idemKey = 'test-idem-key-001';
 
-  await test('POST /api/orders rejette livraison/Orange Money/virement + déduit stock atomiquement via PayDunya Wave + IPN SHA-512 + Idempotency-Key', async () => {
+  await test('Flutterwave Checkout : création, états cancelled/pending/failed, reprise, verif-hash webhook, contrôle montant/devise & Idempotency-Key', async () => {
     for (const badPm of ['Paiement à la livraison', 'Orange Money', 'Virement bancaire']) {
       const rejected = await fetch(`${BASE}/api/orders`, {
         method: 'POST',
@@ -102,7 +115,7 @@ try {
       customer_phone: '+221771234567',
       delivery_zone: 'Almadies / Ngor / Mamelles',
       address: 'Route des Almadies, Dakar',
-      payment_method: 'Wave (via PayDunya)',
+      payment_method: 'Flutterwave',
       items: [{ variant_id: firstVariant.id, quantity: 2 }]
     };
 
@@ -119,41 +132,116 @@ try {
     const d1 = await res1.json();
     assert.equal(d1.replayed, false);
     assert.ok(d1.order.number.startsWith('DZ221-'));
-    assert.ok(d1.payment_url && d1.payment_url.includes('payment=success'));
-    assert.ok(d1.payment_token);
+    assert.ok(d1.payment_url && d1.payment_url.startsWith('https://checkout.flutterwave.com/'));
+    assert.ok(d1.tx_ref && d1.tx_ref.startsWith(d1.order.number));
     createdOrderId = d1.order.id;
 
-    // Vérifier déduction stock
+    // Vérifier déduction stock atomique
     const pRes = await fetch(`${BASE}/api/products/${firstProduct.id}`);
     const pData = await pRes.json();
     const updatedVar = pData.product.colors[0].variants.find((v) => v.id === firstVariant.id);
     assert.equal(updatedVar.stock, initialStock - 2);
 
-    // Faux hash IPN -> 401
-    const badIpn = await fetch(`${BASE}/api/payments/paydunya/ipn`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ invoice_token: d1.payment_token, hash: 'deadbeef' })
-    });
-    assert.equal(badIpn.status, 401);
+    // 1) Retour client annulé (cancelled) -> pay_status = Annulée, relance possible
+    const cancelCheck = await (
+      await fetch(`${BASE}/api/payments/flutterwave/verify?order=${encodeURIComponent(d1.order.number)}&tx_ref=${encodeURIComponent(d1.tx_ref)}&status=cancelled`)
+    ).json();
+    assert.equal(cancelCheck.paid, false);
+    assert.equal(cancelCheck.outcome, 'cancelled');
+    assert.equal(cancelCheck.payment_status, 'Annulée');
+    assert.equal(cancelCheck.can_retry, true);
 
-    // Vrai hash IPN SHA-512 -> marque commande Payée & Confirmée
-    const validHash = crypto
-      .createHash('sha512')
-      .update('test_master_key' + d1.payment_token)
-      .digest('hex');
-    const okIpn = await fetch(`${BASE}/api/payments/paydunya/ipn`, {
+    // 2) Relance via POST /api/payments/flutterwave/create
+    const retryRes = await fetch(`${BASE}/api/payments/flutterwave/create`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Origin: BASE },
+      body: JSON.stringify({ order_number: d1.order.number, tx_ref: d1.tx_ref })
+    });
+    assert.equal(retryRes.status, 200);
+    const retryData = await retryRes.json();
+    assert.ok(retryData.payment_url.startsWith('https://checkout.flutterwave.com/'));
+    assert.ok(retryData.tx_ref && retryData.tx_ref !== d1.tx_ref);
+    assert.equal(retryData.customer_email, undefined);
+
+    // 3) Statut pending vérifié côté serveur
+    mockTransactions['88000'] = {
+      transactionId: '88000',
+      txRef: retryData.tx_ref,
+      status: 'pending',
+      amount: d1.order.total,
+      currency: 'XOF'
+    };
+    const pendingCheck = await (
+      await fetch(`${BASE}/api/payments/flutterwave/verify?order=${encodeURIComponent(d1.order.number)}&tx_ref=${encodeURIComponent(retryData.tx_ref)}&transaction_id=88000`)
+    ).json();
+    assert.equal(pendingCheck.paid, false);
+    assert.equal(pendingCheck.outcome, 'pending');
+    assert.equal(pendingCheck.payment_status, 'En attente');
+
+    // 4) Statut failed vérifié côté serveur
+    mockTransactions['88001'] = {
+      transactionId: '88001',
+      txRef: retryData.tx_ref,
+      status: 'failed',
+      amount: d1.order.total,
+      currency: 'XOF'
+    };
+    const failedCheck = await (
+      await fetch(`${BASE}/api/payments/flutterwave/verify?order=${encodeURIComponent(d1.order.number)}&tx_ref=${encodeURIComponent(retryData.tx_ref)}&transaction_id=88001`)
+    ).json();
+    assert.equal(failedCheck.paid, false);
+    assert.equal(failedCheck.outcome, 'failed');
+    assert.equal(failedCheck.payment_status, 'Échouée');
+    assert.equal(failedCheck.can_retry, true);
+
+    // 5) Webhook avec mauvais verif-hash -> 401
+    const badWh = await fetch(`${BASE}/api/payments/flutterwave/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'verif-hash': 'wrong-hash' },
+      body: JSON.stringify({ event: 'charge.completed', data: { id: 88003, tx_ref: retryData.tx_ref, status: 'successful' } })
+    });
+    assert.equal(badWh.status, 401);
+
+    // 6) Webhook authentifié mais montant inférieur au total commande -> refusé
+    mockTransactions['88002'] = {
+      transactionId: '88002',
+      txRef: retryData.tx_ref,
+      status: 'successful',
+      amount: d1.order.total - 500,
+      currency: 'XOF'
+    };
+    const underpaidWh = await (
+      await fetch(`${BASE}/api/payments/flutterwave/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'verif-hash': 'mock_webhook_hash_123' },
+        body: JSON.stringify({ event: 'charge.completed', data: { id: 88002, tx_ref: retryData.tx_ref, status: 'successful' } })
+      })
+    ).json();
+    assert.equal(underpaidWh.paid, false);
+    assert.equal(underpaidWh.reason, 'AMOUNT_OR_CURRENCY_MISMATCH');
+
+    // 7) Webhook authentifié + devise XOF + montant exact -> marqué Payée & Confirmée
+    mockTransactions['88003'] = {
+      transactionId: '88003',
+      txRef: retryData.tx_ref,
+      flwRef: 'FLW-REF-88003',
+      status: 'successful',
+      amount: d1.order.total,
+      currency: 'XOF'
+    };
+    const validWh = await fetch(`${BASE}/api/payments/flutterwave/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'verif-hash': 'mock_webhook_hash_123' },
       body: JSON.stringify({
-        invoice_token: d1.payment_token,
-        hash: validHash,
-        data: { custom_data: { order_number: d1.order.number } }
+        event: 'charge.completed',
+        data: { id: 88003, tx_ref: retryData.tx_ref, status: 'successful', meta: { order_number: d1.order.number } }
       })
     });
-    assert.equal(okIpn.status, 200);
-    const ipnJson = await okIpn.json();
-    assert.equal(ipnJson.status, 'completed');
+    assert.equal(validWh.status, 200);
+    const whJson = await validWh.json();
+    assert.equal(whJson.ok, true);
+    assert.equal(whJson.paid, true);
+    assert.equal(whJson.outcome, 'successful');
 
     // Replay Idempotency-Key : pas de fuite PII (nom/email/tél/adresse absents)
     const res2 = await fetch(`${BASE}/api/orders`, {
@@ -229,7 +317,7 @@ try {
     });
     assert.equal(badCsrf.status, 403);
 
-    // Vérifier que l'IPN PayDunya a bien marqué la commande Payée et déclenché le retrait Wave auto
+    // Vérifier que le webhook Flutterwave a bien marqué la commande Payée & Confirmée sans exposer de secrets
     const detailRes = await fetch(`${BASE}/api/admin/orders/${createdOrderId}`, {
       headers: { Cookie: sessionCookie }
     });
@@ -237,8 +325,20 @@ try {
     const { order } = await detailRes.json();
     assert.equal(order.payment_status, 'Payée');
     assert.equal(order.status, 'Confirmée');
-    assert.equal(order.disburse_status, 'Effectué');
-    assert.ok(order.disburse_token.startsWith('mock_disb_'));
+    assert.equal(order.payment_provider, 'flutterwave');
+    assert.equal(order.payment_tx_id, '88003');
+    assert.equal(order.payout_status, 'Envoyé');
+
+    const admSettingsRes = await fetch(`${BASE}/api/admin/settings`, {
+      headers: { Cookie: sessionCookie }
+    });
+    assert.equal(admSettingsRes.status, 200);
+    const admSettingsRaw = await admSettingsRes.text();
+    assert.ok(!admSettingsRaw.includes('FLWSECK_'));
+    assert.ok(!admSettingsRaw.includes('mock_webhook_hash_123'));
+    const admSettingsJson = JSON.parse(admSettingsRaw);
+    assert.equal(admSettingsJson.flutterwave.env, 'mock');
+    assert.equal(admSettingsJson.flutterwave.configured, true);
   });
 
   await test('Transitions statut commande : restitution stock sur Annulée puis re-déduction à la réouverture', async () => {
@@ -329,6 +429,24 @@ try {
 
     const audit = await (await fetch(`${BASE}/api/admin/audit`, { headers: { Cookie: sessionCookie } })).json();
     assert.ok(audit.logs.length >= 3);
+  });
+
+  await test('Garde sécurité Flutterwave : mode TEST par défaut & blocage mismatch TEST/LIVE', async () => {
+    const defCfg = getFlutterwaveConfig({ env: '', secretKey: '', publicKey: '', webhookHash: '' });
+    assert.equal(defCfg.env, 'test');
+    assert.equal(defCfg.configured, false);
+
+    const badTestWithLiveKey = getFlutterwaveConfig({ env: 'test', secretKey: 'FLWSECK-live123', publicKey: 'FLWPUBK-live123' });
+    assert.equal(badTestWithLiveKey.keyMismatch, true);
+    assert.equal(badTestWithLiveKey.configured, false);
+
+    const badLiveWithTestKey = getFlutterwaveConfig({ env: 'live', secretKey: 'FLWSECK_TEST-test123', publicKey: 'FLWPUBK_TEST-test123' });
+    assert.equal(badLiveWithTestKey.keyMismatch, true);
+    assert.equal(badLiveWithTestKey.configured, false);
+
+    const goodTest = getFlutterwaveConfig({ env: 'test', secretKey: 'FLWSECK_TEST-ok123', publicKey: 'FLWPUBK_TEST-ok123' });
+    assert.equal(goodTest.keyMismatch, false);
+    assert.equal(goodTest.configured, true);
   });
 
   console.log(`\nTous les tests E2E ont réussi (${passed}/${passed}) ✓\n`);

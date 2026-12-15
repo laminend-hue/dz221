@@ -964,14 +964,22 @@ function renderCheckoutOptions() {
     .join('') || `<option value="Dakar" data-fee="${state.settings.flat_shipping || 0}">Dakar — ${formatPrice(state.settings.flat_shipping || 0)}</option>`;
 
   const pmWrap = $('#co-payment-methods');
-  const waveInstr =
-    'Paiement unique, instantané et sécurisé par Wave Sénégal via PayDunya. Vous serez redirigé vers Wave / PayDunya pour confirmer.';
-  pmWrap.innerHTML = `
-      <label class="payment-opt">
-        <input type="radio" name="payment_method" value="Wave (via PayDunya)" checked />
-        <span>Wave (via PayDunya)</span>
-      </label>`;
-  $('#co-payment-instructions').textContent = waveInstr;
+  const flwConfigured = state.settings?.flutterwave_configured !== false;
+  const flwMode = String(state.settings?.flutterwave_mode || 'test').toUpperCase();
+  const flwInstr = flwConfigured
+    ? `Paiement Wave${flwMode === 'TEST' ? ' (mode TEST)' : ''} : le montant est débité automatiquement sur le numéro Wave renseigné ci-dessus. Vous confirmez dans l'app Wave après redirection sécurisée.`
+    : 'Le paiement Wave est momentanément indisponible.';
+  pmWrap.innerHTML = '<input type="hidden" name="payment_method" value="Flutterwave" />';
+  $('#co-payment-instructions').textContent = flwInstr;
+  const wavePhoneEl = $('#co-wave-phone');
+  const contactPhoneEl = $('#co-phone');
+  if (wavePhoneEl && contactPhoneEl && !wavePhoneEl.dataset.bound) {
+    wavePhoneEl.dataset.bound = '1';
+    contactPhoneEl.addEventListener('input', () => {
+      if (!wavePhoneEl.dataset.touched) wavePhoneEl.value = contactPhoneEl.value;
+    });
+    wavePhoneEl.addEventListener('input', () => { wavePhoneEl.dataset.touched = '1'; });
+  }
   zoneSelect.onchange = updateCheckoutTotals;
 }
 
@@ -1053,6 +1061,7 @@ function initFormsAndOverlays() {
       customer_name: fd.get('customer_name'),
       customer_email: fd.get('customer_email'),
       customer_phone: fd.get('customer_phone'),
+      wave_phone: fd.get('wave_phone'),
       delivery_zone: fd.get('delivery_zone'),
       address: fd.get('address'),
       city: state.settings.city || 'Dakar',
@@ -1077,17 +1086,20 @@ function initFormsAndOverlays() {
       state.cart = [];
       saveCart();
 
-      // Si paiement Wave via PayDunya : redirection directe vers la page sécurisée PayDunya
+      // Redirection directe vers Flutterwave Checkout
       if (data.payment_url) {
-        showToast('Redirection vers Wave / PayDunya…');
+        showToast('Redirection vers Wave…');
         window.location.href = data.payment_url;
         return;
       }
 
       await loadStorefront(false);
 
+      $('#confirm-badge').textContent = '✓';
+      $('#confirm-kicker').textContent = 'COMMANDE ENREGISTRÉE';
       $('#confirm-number').textContent = data.order.number;
       $('#confirm-total').textContent = `TOTAL : ${formatPrice(data.order.total)}`;
+      $('#confirm-retry-btn').hidden = true;
       e.target.reset();
       setCartStep(3);
     } catch (err) {
@@ -1147,39 +1159,104 @@ async function loadStorefront(rebuildStage = true) {
   if (rebuildStage) buildStageDom();
 }
 
-async function handlePaydunyaReturn() {
+async function handleFlutterwaveReturn() {
   const params = new URLSearchParams(window.location.search);
-  const payState = params.get('payment');
-  const orderNum = params.get('order') || '';
-  const token = params.get('token') || '';
-  if (!payState) return;
+  const statusParam = (params.get('status') || '').trim().toLowerCase();
+  const orderNum = (params.get('order') || '').trim();
+  const txRef = (params.get('tx_ref') || '').trim();
+  const transactionId = (params.get('transaction_id') || '').trim();
+  const isReturnRoute = window.location.pathname.startsWith('/payment/return');
 
-  window.history.replaceState({}, '', window.location.pathname);
+  if (!isReturnRoute && !statusParam && !txRef && !transactionId) return;
 
-  if (payState === 'cancel') {
-    showToast(`Paiement Wave annulé pour la commande ${orderNum}.`);
+  window.history.replaceState({}, '', '/');
+
+  if (!orderNum && !txRef && !transactionId) {
+    showToast('Retour Wave détecté sans référence de transaction.');
     return;
   }
 
-  if (payState === 'success' && (orderNum || token)) {
-    try {
-      const qs = new URLSearchParams();
-      if (orderNum) qs.set('order', orderNum);
-      if (token) qs.set('token', token);
-      const res = await fetch(`/api/payments/paydunya/verify?${qs.toString()}`);
-      const data = await res.json();
-      if (res.ok) {
-        $('#confirm-number').textContent = data.order_number || orderNum;
-        $('#confirm-text').textContent = data.paid
-          ? 'Votre paiement Wave via PayDunya est confirmé ✓ Votre commande DRIP ZONE 221 est validée.'
-          : 'Votre commande est enregistrée et en attente de confirmation Wave / PayDunya.';
-        $('#confirm-total').textContent = `TOTAL : ${formatPrice(data.total || 0)}`;
-        setCartStep(3);
-        openOverlay('cart');
-      }
-    } catch {
-      showToast('Retour PayDunya reçu.');
+  try {
+    const qs = new URLSearchParams();
+    if (orderNum) qs.set('order', orderNum);
+    if (txRef) qs.set('tx_ref', txRef);
+    if (transactionId) qs.set('transaction_id', transactionId);
+    if (statusParam) qs.set('status', statusParam);
+
+    const res = await fetch(`/api/payments/flutterwave/verify?${qs.toString()}`);
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || 'Impossible de vérifier le paiement.');
+      return;
     }
+
+    const badgeEl = $('#confirm-badge');
+    const kickerEl = $('#confirm-kicker');
+    const numEl = $('#confirm-number');
+    const textEl = $('#confirm-text');
+    const totalEl = $('#confirm-total');
+    const retryBtn = $('#confirm-retry-btn');
+
+    numEl.textContent = data.order_number || orderNum || 'COMMANDE';
+    totalEl.textContent = `TOTAL : ${formatPrice(data.total || 0)}`;
+    retryBtn.hidden = true;
+    retryBtn.onclick = null;
+
+    if (data.paid || data.outcome === 'successful') {
+      badgeEl.textContent = '✓';
+      kickerEl.textContent = 'PAIEMENT WAVE CONFIRMÉ';
+      textEl.textContent =
+        'Votre paiement Wave est confirmé ✓ Votre commande DRIP ZONE 221 est validée.';
+      await loadStorefront(false);
+    } else if (data.outcome === 'cancelled') {
+      badgeEl.textContent = '!';
+      kickerEl.textContent = 'PAIEMENT ANNULÉ';
+      textEl.textContent =
+        'Le paiement a été annulé avant confirmation sur Wave. Vous pouvez relancer le règlement ci-dessous.';
+    } else if (data.outcome === 'failed' || data.amount_mismatch) {
+      badgeEl.textContent = '✕';
+      kickerEl.textContent = 'PAIEMENT ÉCHOUÉ';
+      textEl.textContent = data.amount_mismatch
+        ? 'La vérification serveur a détecté un écart de montant ou de devise. Le paiement n’a pas été validé.'
+        : 'Le paiement Wave n’a pas abouti. Vous pouvez réessayer ci-dessous.';
+    } else {
+      badgeEl.textContent = '⏳';
+      kickerEl.textContent = 'PAIEMENT EN ATTENTE';
+      textEl.textContent =
+        'Votre paiement Wave est en cours de validation. Dès confirmation du réseau, votre commande sera validée.';
+    }
+
+    if (!data.paid && data.can_retry && data.tx_ref) {
+      retryBtn.hidden = false;
+      retryBtn.disabled = false;
+      retryBtn.onclick = async () => {
+        retryBtn.disabled = true;
+        try {
+          const retryRes = await fetch('/api/payments/flutterwave/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              order_number: data.order_number,
+              tx_ref: data.tx_ref
+            })
+          });
+          const retryData = await retryRes.json();
+          if (!retryRes.ok || !retryData.payment_url) {
+            throw new Error(retryData.error || 'Impossible de relancer le paiement.');
+          }
+          showToast('Redirection vers Wave…');
+          window.location.href = retryData.payment_url;
+        } catch (err) {
+          showToast(err.message);
+          retryBtn.disabled = false;
+        }
+      };
+    }
+
+    setCartStep(3);
+    openOverlay('cart');
+  } catch {
+    showToast('Erreur lors de la vérification du paiement Wave.');
   }
 }
 
@@ -1190,7 +1267,7 @@ async function boot() {
   initStageInteractions();
   initFormsAndOverlays();
   await loadStorefront(true);
-  await handlePaydunyaReturn();
+  await handleFlutterwaveReturn();
   trackEvent('visit');
 }
 

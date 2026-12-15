@@ -9,25 +9,27 @@ import {
   ORDER_STATUSES,
   PORT,
   PUBLIC_DIR,
+  RESTOCK_STATUSES,
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
   UPLOADS_DIR
 } from './config.mjs';
 import {
-  claimOrderForDisburse,
+  applyFlutterwavePaymentResult,
+  claimOrderPayout,
+  finalizeOrderPayout,
   createOrderAtomic,
   createProduct,
   deleteOrderAdmin,
   deleteProduct,
   duplicateProduct,
-  finalizeOrderDisburse,
+  findOrderByPaymentRef,
   getDashboardData,
   getDb,
   getOrderDetails,
   getProductById,
   getSettings,
   listProducts,
-  markOrderPaidByPaydunya,
   recordAudit,
   saveSettings,
   setOrderPaymentToken,
@@ -35,12 +37,15 @@ import {
   updateProduct
 } from './db.mjs';
 import {
-  confirmPaydunyaInvoice,
-  createPaydunyaInvoice,
-  disbursePaydunyaToWave,
-  getPaydunyaConfig,
-  verifyPaydunyaIpnHash
-} from './paydunya.mjs';
+  buildFlutterwaveTxRef,
+  createFlutterwaveCheckout,
+  createFlutterwaveTransfer,
+  extractOrderNumberFromTxRef,
+  getFlutterwaveConfig,
+  normalizeFlutterwaveStatus,
+  verifyFlutterwaveTransaction,
+  verifyFlutterwaveWebhookSignature
+} from './flutterwave.mjs';
 import {
   applySecurityHeaders,
   buildSessionCookie,
@@ -199,7 +204,7 @@ function serveStaticFile(req, res, rootDir, relPath, { isUpload = false } = {}) 
     'Accept-Ranges': 'bytes'
   };
   if (!isUpload) {
-    headers['Cache-Control'] = ext === '.html' ? 'no-cache' : 'public, max-age=3600';
+    headers['Cache-Control'] = (ext === '.html' || ext === '.js' || ext === '.css') ? 'no-cache' : 'public, max-age=3600';
   }
   res.writeHead(200, headers);
   if (req.method === 'HEAD') {
@@ -209,30 +214,41 @@ function serveStaticFile(req, res, rootDir, relPath, { isUpload = false } = {}) 
   fs.createReadStream(fullPath).pipe(res);
 }
 
-async function triggerAutoDisburseIfEligible(db, orderId, req, { force = false, actorEmail = 'paydunya-disburse' } = {}) {
-  const settings = getSettings(db);
-  const cfg = getPaydunyaConfig(settings);
-  if (!force && !cfg.autoWithdraw) return { skipped: true, reason: 'Retrait auto désactivé' };
-  if (!cfg.configured || !cfg.withdrawPhone) {
-    return { skipped: true, reason: 'Numéro Wave ou clés PayDunya non configurés' };
-  }
-  const claimed = claimOrderForDisburse(db, orderId);
-  if (!claimed) return { skipped: true, already: true };
-
-  const proto = req?.headers?.['x-forwarded-proto'] || 'http';
-  const fallbackOrigin = `${proto}://${req?.headers?.host || '127.0.0.1:3000'}`;
-  try {
-    const resDisb = await disbursePaydunyaToWave(claimed, settings, fallbackOrigin);
-    finalizeOrderDisburse(db, claimed.id, { ok: true, token: resDisb.disburse_token, actorEmail });
-    return { ok: true, disburse_token: resDisb.disburse_token };
-  } catch (err) {
-    finalizeOrderDisburse(db, claimed.id, { ok: false, error: err.message, actorEmail });
-    return { ok: false, error: err.message };
-  }
+function resolvePublicBaseUrl(req, flwCfg) {
+  if (flwCfg?.publicBaseUrl) return flwCfg.publicBaseUrl;
+  const proto = String(req?.headers?.['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http';
+  const host = String(req?.headers?.host || '127.0.0.1:3000').trim();
+  return `${proto}://${host}`;
 }
 
-export function createAppServer({ dbPath } = {}) {
+export function createAppServer({ dbPath, flwConfig } = {}) {
   const db = getDb(dbPath);
+  const flwOverrides = flwConfig || {};
+
+  async function triggerOwnerPayout(orderId) {
+    try {
+      const st = getSettings(db);
+      if (!st.auto_payout || !st.owner_wave_phone) return;
+      const claimed = claimOrderPayout(db, orderId);
+      if (!claimed) return;
+      try {
+        const reference = `PAYOUT-${claimed.number}-${Date.now()}`;
+        const tr = await createFlutterwaveTransfer(
+          {
+            amount: claimed.total,
+            phone: st.owner_wave_phone,
+            name: st.owner_wave_name || st.brand_name || 'DRIP ZONE 221',
+            reference,
+            narration: `Commande ${claimed.number}`
+          },
+          flwOverrides
+        );
+        finalizeOrderPayout(db, claimed.id, { ok: true, ref: tr.id || reference });
+      } catch (err) {
+        finalizeOrderPayout(db, claimed.id, { ok: false, error: err.message });
+      }
+    } catch { /* ne jamais bloquer la confirmation de paiement */ }
+  }
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
   const server = http.createServer(async (req, res) => {
@@ -244,7 +260,12 @@ export function createAppServer({ dbPath } = {}) {
 
       // --- ROUTES DE PAGES ---
       if (method === 'GET' || method === 'HEAD') {
-        if (pathname === '/' || pathname === '/index.html') {
+        if (
+          pathname === '/' ||
+          pathname === '/index.html' ||
+          pathname === '/payment/return' ||
+          pathname === '/payment/return/'
+        ) {
           return serveStaticFile(req, res, PUBLIC_DIR, 'index.html');
         }
         if (pathname === '/admin/login' || pathname === '/admin/login/') {
@@ -281,21 +302,17 @@ export function createAppServer({ dbPath } = {}) {
         const category = url.searchParams.get('category') || '';
         const products = listProducts(db, { activeOnly: true, category });
         const settings = getSettings(db);
-        // Ne jamais exposer les clés privées SMTP ou PayDunya côté boutique publique
+        // Ne jamais exposer d'informations techniques privées côté boutique publique
         const publicSettings = { ...settings };
-        delete publicSettings.smtp_host;
-        delete publicSettings.smtp_port;
-        delete publicSettings.smtp_user;
-        delete publicSettings.smtp_secure;
-        delete publicSettings.smtp_enabled;
-        delete publicSettings.paydunya_master_key;
-        delete publicSettings.paydunya_private_key;
-        delete publicSettings.paydunya_token;
-        delete publicSettings.paydunya_withdraw_phone;
-        delete publicSettings.paydunya_auto_withdraw;
-        const pdCfg = getPaydunyaConfig(settings);
-        publicSettings.paydunya_configured = pdCfg.configured;
-        publicSettings.paydunya_mode = pdCfg.mode;
+        for (const k of Object.keys(publicSettings)) {
+          if (k.startsWith('smtp_') || k.startsWith('owner_') || k === 'auto_payout' || k.startsWith('flw_') || k.startsWith('flutterwave_')) {
+            delete publicSettings[k];
+          }
+        }
+        const flwCfg = getFlutterwaveConfig(flwOverrides);
+        publicSettings.flutterwave_configured = flwCfg.configured;
+        publicSettings.flutterwave_mode = flwCfg.env;
+        publicSettings.flutterwave_key_mismatch = flwCfg.keyMismatch;
         return sendJson(res, 200, {
           settings: publicSettings,
           categories: ['Tout', 'Vêtements', 'Sneakers', 'Accessoires'],
@@ -323,35 +340,48 @@ export function createAppServer({ dbPath } = {}) {
         if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
         const body = await readJsonBody(req);
         const idemKey = sanitizeText(req.headers['idempotency-key'] || body.idempotency_key || '', 120);
-        const rawPm = sanitizeText(body.payment_method || 'Wave (via PayDunya)', 100);
-        if (rawPm !== 'Wave (via PayDunya)') {
+        const rawPm = sanitizeText(body.payment_method || 'Flutterwave', 100);
+        if (rawPm !== 'Flutterwave' && rawPm !== 'Flutterwave (Wave · Mobile Money · Cartes)') {
           return sendJson(res, 400, {
-            error: 'Seul le paiement Wave (via PayDunya) est accepté.'
+            error: 'Seul le paiement en ligne via Flutterwave est accepté.'
           });
         }
-        const isPaydunyaWave = true;
-        const settings = getSettings(db);
-        if (isPaydunyaWave && !getPaydunyaConfig(settings).configured) {
+        const flwCfg = getFlutterwaveConfig(flwOverrides);
+        if (!flwCfg.configured) {
           return sendJson(res, 400, {
-            error:
-              'Le paiement Wave via PayDunya n’est pas encore activé (clés PayDunya non renseignées dans Admin → Paramètres).'
+            error: 'Le paiement en ligne Flutterwave est momentanément indisponible.'
           });
         }
         try {
           const result = createOrderAtomic(db, body, idemKey || null);
-          if (isPaydunyaWave && !result.replayed) {
+          if (!result.replayed) {
             try {
-              const proto = req.headers['x-forwarded-proto'] || 'http';
-              const fallbackOrigin = `${proto}://${req.headers.host || '127.0.0.1:3000'}`;
-              const inv = await createPaydunyaInvoice(result.order, settings, fallbackOrigin);
-              setOrderPaymentToken(db, result.order.id, 'paydunya_wave', inv.token);
-              result.payment_url = inv.checkout_url;
-              result.payment_token = inv.token;
-              result.payment_mode = inv.mode;
-            } catch (pdErr) {
-              // Annule proprement la commande + restitue le stock si PayDunya rejette la facture
+              const txRef = buildFlutterwaveTxRef(result.order.number);
+              const baseUrl = resolvePublicBaseUrl(req, flwCfg);
+              const redirectUrl = `${baseUrl}/payment/return?order=${encodeURIComponent(result.order.number)}`;
+              const checkout = await createFlutterwaveCheckout(
+                {
+                  order: result.order,
+                  customer: {
+                    email: body.customer_email,
+                    phone: sanitizeText(body.wave_phone || body.customer_phone || '', 30),
+                    name: body.customer_name
+                  },
+                  redirectUrl,
+                  txRef
+                },
+                flwOverrides
+              );
+              setOrderPaymentToken(db, result.order.id, 'flutterwave', checkout.txRef);
+              result.payment_url = checkout.paymentUrl;
+              result.tx_ref = checkout.txRef;
+              result.payment_mode = checkout.env;
+            } catch (flwErr) {
+              // Annule proprement la commande et restitue le stock si Flutterwave rejette la création
               try { deleteOrderAdmin(db, result.order.id); } catch { /* ignore */ }
-              return sendJson(res, 502, { error: pdErr.message });
+              return sendJson(res, 502, {
+                error: flwErr?.message || 'Impossible d’initialiser le paiement Flutterwave.'
+              });
             }
           }
           return sendJson(res, result.replayed ? 200 : 201, result);
@@ -360,132 +390,266 @@ export function createAppServer({ dbPath } = {}) {
         }
       }
 
-      // --- WEBHOOK IPN PAYDUNYA (WAVE SÉNÉGAL) ---
-      if (pathname === '/api/payments/paydunya/ipn' && method === 'POST') {
-        const rawBuf = await readBodyBuffer(req, MAX_JSON_BYTES);
-        const rawStr = rawBuf.toString('utf8');
-        let receivedHash = '';
-        let invoiceToken = '';
-        let orderNumber = '';
-
-        const ct = (req.headers['content-type'] || '').toLowerCase();
-        if (ct.includes('application/json')) {
-          try {
-            const j = JSON.parse(rawStr);
-            receivedHash = j?.data?.hash || j?.hash || '';
-            invoiceToken = j?.data?.invoice?.token || j?.invoice_token || j?.token || '';
-            orderNumber = j?.data?.custom_data?.order_number || '';
-          } catch { /* ignore */ }
-        } else {
-          const params = new URLSearchParams(rawStr);
-          receivedHash = params.get('data[hash]') || params.get('hash') || '';
-          invoiceToken = params.get('data[invoice][token]') || params.get('invoice_token') || params.get('token') || '';
-          orderNumber = params.get('data[custom_data][order_number]') || '';
+      // --- CRÉATION / REPRISE DE TRANSACTION FLUTTERWAVE ---
+      if (pathname === '/api/payments/flutterwave/create' && method === 'POST') {
+        const rl = publicMutationLimiter.check(`flw-create:${getClientIp(req)}`);
+        if (!rl.allowed) return sendJson(res, 429, { error: 'Trop de requêtes. Veuillez patienter.' });
+        const csrf = verifyCsrf(req, null, { requireJson: true });
+        if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
+        const body = await readJsonBody(req);
+        const orderNumber = sanitizeText(body.order_number || '', 60).toUpperCase();
+        const txRef = sanitizeText(body.tx_ref || '', 140);
+        const order = findOrderByPaymentRef(db, { txRef, orderNumber });
+        if (
+          !order ||
+          !txRef ||
+          (txRef !== order.payment_token && extractOrderNumberFromTxRef(txRef) !== order.number)
+        ) {
+          return sendJson(res, 404, { error: 'Transaction ou commande introuvable.' });
         }
-
-        const settings = getSettings(db);
-        const cfg = getPaydunyaConfig(settings);
-        if (!cfg.configured || !verifyPaydunyaIpnHash(receivedHash, invoiceToken, cfg.masterKey)) {
-          return sendJson(res, 401, { error: 'Signature IPN PayDunya invalide.' });
+        if (order.payment_status === 'Payée') {
+          return sendJson(res, 409, { error: 'Cette commande a déjà été payée.' });
         }
-        if (!invoiceToken) {
-          return sendJson(res, 400, { error: 'Token de facture manquant.' });
+        if (RESTOCK_STATUSES.has(order.status)) {
+          return sendJson(res, 409, { error: 'Cette commande est annulée ou remboursée.' });
         }
-
-        const check = await confirmPaydunyaInvoice(invoiceToken, settings);
-        if (check.ok && check.data?.status === 'completed') {
-          const ordNum = check.data?.custom_data?.order_number || orderNumber;
-          const paid = markOrderPaidByPaydunya(db, invoiceToken, ordNum);
-          if (paid?.order?.id) {
-            await triggerAutoDisburseIfEligible(db, paid.order.id, req);
-          }
-          return sendJson(res, 200, { ok: true, status: 'completed' });
+        const flwCfg = getFlutterwaveConfig(flwOverrides);
+        if (!flwCfg.configured) {
+          return sendJson(res, 400, { error: 'Le paiement en ligne Flutterwave est momentanément indisponible.' });
         }
-        return sendJson(res, 200, { ok: true, status: check.data?.status || 'pending' });
+        const cust = db.prepare('SELECT name, email, phone FROM customers WHERE id = ?').get(order.customer_id) || {};
+        try {
+          const newTxRef = buildFlutterwaveTxRef(order.number);
+          const baseUrl = resolvePublicBaseUrl(req, flwCfg);
+          const redirectUrl = `${baseUrl}/payment/return?order=${encodeURIComponent(order.number)}`;
+          const checkout = await createFlutterwaveCheckout(
+            {
+              order,
+              customer: cust,
+              redirectUrl,
+              txRef: newTxRef
+            },
+            flwOverrides
+          );
+          setOrderPaymentToken(db, order.id, 'flutterwave', checkout.txRef);
+          db.prepare(
+            'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
+          ).run(
+            order.id,
+            'Nouvelle tentative de paiement Flutterwave',
+            order.status,
+            order.status,
+            `Nouvelle référence ${checkout.txRef}`,
+            'client'
+          );
+          return sendJson(res, 200, {
+            payment_url: checkout.paymentUrl,
+            tx_ref: checkout.txRef,
+            order_number: order.number,
+            total: order.total,
+            currency: 'XOF',
+            payment_mode: checkout.env
+          });
+        } catch (err) {
+          return sendJson(res, 502, {
+            error: err?.message || 'Impossible de relancer le paiement Flutterwave.'
+          });
+        }
       }
 
-      // --- WEBHOOK IPN RETRAIT (DISBURSE PAYDUNYA) ---
-      if (pathname === '/api/payments/paydunya/disburse-ipn' && method === 'POST') {
+      // --- WEBHOOK FLUTTERWAVE (AUTHENTIFIÉ PAR VERIF-HASH + RE-VÉRIFICATION SERVEUR) ---
+      if (pathname === '/api/payments/flutterwave/webhook' && method === 'POST') {
         const rawBuf = await readBodyBuffer(req, MAX_JSON_BYTES);
-        const rawStr = rawBuf.toString('utf8');
-        let receivedHash = '';
-        let disbToken = '';
-        let disbStatus = '';
-
-        const ct = (req.headers['content-type'] || '').toLowerCase();
-        if (ct.includes('application/json')) {
-          try {
-            const j = JSON.parse(rawStr);
-            receivedHash = j?.hash || j?.data?.hash || '';
-            disbToken = j?.disburse_token || j?.token || j?.data?.disburse_token || '';
-            disbStatus = String(j?.status || j?.data?.status || '').toLowerCase();
-          } catch { /* ignore */ }
-        } else {
-          const params = new URLSearchParams(rawStr);
-          receivedHash = params.get('hash') || params.get('data[hash]') || '';
-          disbToken = params.get('disburse_token') || params.get('token') || '';
-          disbStatus = String(params.get('status') || '').toLowerCase();
+        const verifHash = req.headers['verif-hash'] || '';
+        if (!verifyFlutterwaveWebhookSignature(verifHash, flwOverrides)) {
+          return sendJson(res, 401, { error: 'Signature webhook Flutterwave invalide.' });
         }
 
-        const settings = getSettings(db);
-        const cfg = getPaydunyaConfig(settings);
-        if (!cfg.configured || !verifyPaydunyaIpnHash(receivedHash, disbToken, cfg.masterKey)) {
-          return sendJson(res, 401, { error: 'Signature IPN Disburse invalide.' });
+        let payload;
+        try {
+          payload = JSON.parse(rawBuf.toString('utf8'));
+        } catch {
+          return sendJson(res, 400, { error: 'Payload webhook JSON invalide.' });
         }
-        if (disbToken) {
-          const ord = db.prepare('SELECT id FROM orders WHERE disburse_token = ?').get(disbToken);
-          if (ord) {
-            if (disbStatus === 'success') {
-              finalizeOrderDisburse(db, ord.id, { ok: true, token: disbToken, actorEmail: 'paydunya-disburse-ipn' });
-            } else if (disbStatus === 'failed') {
-              finalizeOrderDisburse(db, ord.id, {
+
+        const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+        const txId = data?.id !== undefined && data?.id !== null ? String(data.id).trim() : '';
+        const txRef = sanitizeText(data?.tx_ref || payload?.txRef || '', 140);
+        const orderNumber = sanitizeText(
+          data?.meta?.order_number || extractOrderNumberFromTxRef(txRef),
+          60
+        ).toUpperCase();
+
+        if (!txId && !txRef) {
+          return sendJson(res, 400, { error: 'Identifiant de transaction manquant.' });
+        }
+
+        const order = findOrderByPaymentRef(db, { txRef, orderNumber });
+        if (!order) {
+          return sendJson(res, 200, { ok: true, ignored: true, reason: 'order_not_found' });
+        }
+
+        try {
+          const verified = await verifyFlutterwaveTransaction(
+            { transactionId: txId, txRef: txRef || order.payment_token },
+            flwOverrides
+          );
+          if (verified.ok) {
+            const applied = applyFlutterwavePaymentResult(db, {
+              txRef: verified.txRef || txRef,
+              orderNumber: order.number,
+              transactionId: verified.transactionId || txId,
+              flwRef: verified.flwRef,
+              status: verified.status,
+              amount: verified.amount,
+              currency: verified.currency,
+              paymentType: verified.paymentType,
+              source: 'flutterwave-webhook'
+            });
+            if (applied?.outcome === 'successful' && !applied.alreadyPaid && applied.order) {
+              await triggerOwnerPayout(applied.order.id);
+            }
+            if (applied?.amountMismatch) {
+              return sendJson(res, 200, {
                 ok: false,
-                token: disbToken,
-                error: 'Échec signalé par IPN PayDunya',
-                actorEmail: 'paydunya-disburse-ipn'
+                paid: false,
+                outcome: 'failed',
+                reason: 'AMOUNT_OR_CURRENCY_MISMATCH'
               });
             }
+            return sendJson(res, 200, {
+              ok: true,
+              paid: applied?.order?.payment_status === 'Payée',
+              outcome: applied?.outcome || verified.status
+            });
           }
+
+          const rawHint = data?.status ? normalizeFlutterwaveStatus(data.status) : 'pending';
+          if (rawHint === 'failed' || rawHint === 'cancelled') {
+            const applied = applyFlutterwavePaymentResult(db, {
+              txRef: txRef || order.payment_token,
+              orderNumber: order.number,
+              transactionId: txId,
+              status: rawHint,
+              source: 'flutterwave-webhook'
+            });
+            return sendJson(res, 200, {
+              ok: true,
+              paid: false,
+              outcome: applied?.outcome || rawHint
+            });
+          }
+
+          return sendJson(res, 200, { ok: true, paid: false, outcome: 'pending' });
+        } catch (err) {
+          return sendJson(res, 502, {
+            error: err?.message || 'Erreur lors de la vérification serveur Flutterwave.'
+          });
         }
-        return sendJson(res, 200, { ok: true });
       }
 
-      // --- VÉRIFICATION RETOUR CLIENT PAYDUNYA ---
-      if (pathname === '/api/payments/paydunya/verify' && method === 'GET') {
-        const orderNum = sanitizeText(url.searchParams.get('order') || '', 60);
-        const tokenParam = sanitizeText(url.searchParams.get('token') || '', 120);
-        const row = tokenParam
-          ? db.prepare('SELECT number, status, payment_status, payment_token, total FROM orders WHERE payment_token = ?').get(tokenParam)
-          : orderNum
-            ? db.prepare('SELECT number, status, payment_status, payment_token, total FROM orders WHERE number = ?').get(orderNum)
-            : null;
+      // --- VÉRIFICATION RETOUR CLIENT FLUTTERWAVE ---
+      if (pathname === '/api/payments/flutterwave/verify' && method === 'GET') {
+        const orderNumber = sanitizeText(url.searchParams.get('order') || '', 60).toUpperCase();
+        const txRef = sanitizeText(url.searchParams.get('tx_ref') || '', 140);
+        const transactionId = sanitizeText(url.searchParams.get('transaction_id') || '', 64);
+        const rawHint = sanitizeText(url.searchParams.get('status') || '', 40).toLowerCase();
+        const clientHint = rawHint ? normalizeFlutterwaveStatus(rawHint) : '';
+
+        const row = findOrderByPaymentRef(db, { txRef, orderNumber });
         if (!row) return sendJson(res, 404, { error: 'Commande introuvable.' });
 
-        if (row.payment_status !== 'Payée' && row.payment_token) {
+        const canRetryRow = (r) => r.payment_status !== 'Payée' && !RESTOCK_STATUSES.has(r.status);
+
+        if (row.payment_status === 'Payée') {
+          return sendJson(res, 200, {
+            outcome: 'successful',
+            paid: true,
+            order_number: row.number,
+            status: row.status,
+            payment_status: row.payment_status,
+            total: row.total,
+            tx_ref: row.payment_token,
+            can_retry: false
+          });
+        }
+
+        if (transactionId || txRef || row.payment_token) {
           try {
-            const settings = getSettings(db);
-            const check = await confirmPaydunyaInvoice(row.payment_token, settings);
-            if (check.ok && check.data?.status === 'completed') {
-              const paid = markOrderPaidByPaydunya(db, row.payment_token, row.number);
-              if (paid?.order?.id) {
-                await triggerAutoDisburseIfEligible(db, paid.order.id, req);
+            const check = await verifyFlutterwaveTransaction(
+              { transactionId, txRef: txRef || row.payment_token },
+              flwOverrides
+            );
+            if (check.ok) {
+              const applied = applyFlutterwavePaymentResult(db, {
+                txRef: check.txRef || txRef,
+                orderNumber: row.number,
+                transactionId: check.transactionId || transactionId,
+                flwRef: check.flwRef,
+                status: check.status,
+                amount: check.amount,
+                currency: check.currency,
+                paymentType: check.paymentType,
+                source: 'flutterwave-return'
+              });
+              if (applied?.outcome === 'successful' && !applied.alreadyPaid && applied.order) {
+                await triggerOwnerPayout(applied.order.id);
               }
+              const ord = applied?.order || row;
               return sendJson(res, 200, {
-                paid: true,
-                order_number: row.number,
-                status: 'Confirmée',
-                payment_status: 'Payée',
-                total: row.total
+                outcome: applied?.outcome || check.status,
+                paid: ord.payment_status === 'Payée',
+                amount_mismatch: Boolean(applied?.amountMismatch),
+                error: applied?.error || '',
+                order_number: ord.number,
+                status: ord.status,
+                payment_status: ord.payment_status,
+                total: ord.total,
+                tx_ref: ord.payment_token,
+                can_retry: canRetryRow(ord)
               });
             }
-          } catch { /* ignore */ }
+          } catch {
+            // Fallback géré ci-dessous si annulation ou échec signalé au retour
+          }
         }
+
+        if (clientHint === 'cancelled' || clientHint === 'failed') {
+          const applied = applyFlutterwavePaymentResult(db, {
+            txRef: txRef || row.payment_token,
+            orderNumber: row.number,
+            transactionId,
+            status: clientHint,
+            source: 'flutterwave-return'
+          });
+          const ord = applied?.order || row;
+          return sendJson(res, 200, {
+            outcome: applied?.outcome || clientHint,
+            paid: ord.payment_status === 'Payée',
+            order_number: ord.number,
+            status: ord.status,
+            payment_status: ord.payment_status,
+            total: ord.total,
+            tx_ref: ord.payment_token,
+            can_retry: canRetryRow(ord)
+          });
+        }
+
+        const currentOutcome =
+          row.payment_status === 'Annulée'
+            ? 'cancelled'
+            : row.payment_status === 'Échouée'
+              ? 'failed'
+              : 'pending';
         return sendJson(res, 200, {
-          paid: row.payment_status === 'Payée',
+          outcome: currentOutcome,
+          paid: false,
           order_number: row.number,
           status: row.status,
           payment_status: row.payment_status,
-          total: row.total
+          total: row.total,
+          tx_ref: row.payment_token,
+          can_retry: canRetryRow(row)
         });
       }
 
@@ -659,26 +823,6 @@ export function createAppServer({ dbPath } = {}) {
           return sendJson(res, 200, { orders });
         }
 
-        const orderDisburseMatch = /^\/api\/admin\/orders\/(\d+)\/disburse$/.exec(pathname);
-        if (orderDisburseMatch && method === 'POST') {
-          if (!hasRole(actor, 'admin')) return sendJson(res, 403, { error: 'Permission insuffisante.' });
-          const oid = Number(orderDisburseMatch[1]);
-          const outcome = await triggerAutoDisburseIfEligible(db, oid, req, {
-            force: true,
-            actorEmail: actor.email
-          });
-          if (outcome.ok) {
-            recordAudit(db, actor, 'Retrait Wave PayDunya déclenché', 'order', oid, {
-              disburse_token: outcome.disburse_token
-            });
-            return sendJson(res, 200, { ok: true, order: getOrderDetails(db, oid) });
-          }
-          return sendJson(res, 400, {
-            error: outcome.error || outcome.reason || 'Retrait déjà effectué ou commande non éligible.',
-            order: getOrderDetails(db, oid)
-          });
-        }
-
         const orderIdMatch = /^\/api\/admin\/orders\/(\d+)$/.exec(pathname);
         if (orderIdMatch) {
           const oid = Number(orderIdMatch[1]);
@@ -695,12 +839,6 @@ export function createAppServer({ dbPath } = {}) {
                 status: updated.status,
                 payment_status: updated.payment_status
               });
-              if (
-                (updated.status === 'Confirmée' || updated.payment_status === 'Payée') &&
-                updated.disburse_status !== 'Effectué'
-              ) {
-                await triggerAutoDisburseIfEligible(db, updated.id, req, { actorEmail: actor.email });
-              }
               return sendJson(res, 200, { order: getOrderDetails(db, oid) });
             } catch (err) {
               return sendJson(res, 400, { error: err.message });
@@ -903,7 +1041,21 @@ export function createAppServer({ dbPath } = {}) {
 
         // 7. PARAMÈTRES
         if (pathname === '/api/admin/settings' && method === 'GET') {
-          return sendJson(res, 200, { settings: getSettings(db) });
+          const cleanSettings = { ...getSettings(db) };
+          for (const k of Object.keys(cleanSettings)) {
+            if (k.startsWith('flw_') || k.startsWith('flutterwave_')) {
+              delete cleanSettings[k];
+            }
+          }
+          const flwCfg = getFlutterwaveConfig(flwOverrides);
+          return sendJson(res, 200, {
+            settings: cleanSettings,
+            flutterwave: {
+              env: flwCfg.env,
+              configured: flwCfg.configured,
+              key_mismatch: flwCfg.keyMismatch
+            }
+          });
         }
 
         if (pathname === '/api/admin/settings' && method === 'PUT') {
@@ -918,9 +1070,27 @@ export function createAppServer({ dbPath } = {}) {
           if (body.tiktok && /^https?:\/\//i.test(body.tiktok) && !isSafeUrl(body.tiktok)) {
             return sendJson(res, 400, { error: 'URL TikTok invalide.' });
           }
-          const updated = saveSettings(db, body);
+          const cleanPatch = {};
+          for (const [k, v] of Object.entries(body || {})) {
+            if (k.startsWith('flw_') || k.startsWith('flutterwave_')) continue;
+            cleanPatch[k] = v;
+          }
+          const updated = { ...saveSettings(db, cleanPatch) };
+          for (const k of Object.keys(updated)) {
+            if (k.startsWith('flw_') || k.startsWith('flutterwave_')) {
+              delete updated[k];
+            }
+          }
+          const flwCfg = getFlutterwaveConfig(flwOverrides);
           recordAudit(db, actor, 'Mise à jour paramètres', 'settings', 'global');
-          return sendJson(res, 200, { settings: updated });
+          return sendJson(res, 200, {
+            settings: updated,
+            flutterwave: {
+              env: flwCfg.env,
+              configured: flwCfg.configured,
+              key_mismatch: flwCfg.keyMismatch
+            }
+          });
         }
 
         // 8. ACCÈS & RÔLES

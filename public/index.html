@@ -442,7 +442,7 @@
           </div>
           <div class="form-row-2">
             <div class="field">
-              <label for="co-phone" class="mono-label">NUMÉRO WAVE (DÉBIT DIRECT) *</label>
+              <label for="co-phone" class="mono-label">TÉLÉPHONE *</label>
               <input id="co-phone" name="customer_phone" type="tel" required placeholder="+221 77 …" />
             </div>
             <div class="field">
@@ -455,9 +455,14 @@
             <input id="co-address" name="address" type="text" required placeholder="Quartier, rue, repère de livraison" />
           </div>
           <div class="field">
-            <label class="mono-label">MODE DE PAIEMENT *</label>
+            <label class="mono-label">PAIEMENT</label>
             <div id="co-payment-methods" class="payment-options"></div>
             <p id="co-payment-instructions" class="payment-instructions"></p>
+            <div class="field" style="margin-top:12px">
+              <label for="co-wave-phone" class="mono-label">NUMÉRO WAVE À DÉBITER *</label>
+              <input id="co-wave-phone" name="wave_phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+221 77 …" />
+              <small class="mono-label" style="opacity:.6">Ce numéro sera débité automatiquement après votre confirmation dans l'app Wave.</small>
+            </div>
           </div>
           <div class="field">
             <label for="co-note" class="mono-label">INSTRUCTIONS (OPTIONNEL)</label>
@@ -472,19 +477,22 @@
 
           <p id="checkout-error" class="form-error" hidden></p>
           <button type="submit" id="checkout-submit-btn" class="btn-pill-lime btn-full">
-            PAYER AVEC WAVE (PAYDUNYA) ↗
+            PAYER AVEC WAVE ↗
           </button>
         </form>
       </div>
 
-      <!-- ÉTAPE 3 : CONFIRMATION -->
+      <!-- ÉTAPE 3 : CONFIRMATION / RETOUR PAIEMENT -->
       <div id="cart-step-3" class="cart-body cart-confirmation" hidden>
-        <div class="confirm-badge">✓</div>
-        <span class="mono-label">COMMANDE ENREGISTRÉE</span>
+        <div id="confirm-badge" class="confirm-badge">✓</div>
+        <span id="confirm-kicker" class="mono-label">COMMANDE ENREGISTRÉE</span>
         <h3 id="confirm-number">DZ221-0000</h3>
         <p id="confirm-text">Merci pour votre commande chez DRIP ZONE 221. Notre conciergerie à Dakar vous contactera très rapidement.</p>
         <div id="confirm-total" class="confirm-total mono-label"></div>
-        <button type="button" class="btn-pill-dark" data-close="cart">CONTINUER LA VISITE ↗</button>
+        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:8px">
+          <button type="button" id="confirm-retry-btn" class="btn-pill-lime" hidden>RÉESSAYER LE PAIEMENT WAVE ↗</button>
+          <button type="button" class="btn-pill-dark" data-close="cart">CONTINUER LA VISITE ↗</button>
+        </div>
       </div>
     </div>
   </div>
