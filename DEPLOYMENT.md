@@ -34,6 +34,7 @@ npm start
 | `PAYDUNYA_MASTER_KEY` | *(vide)* | Clé principale PayDunya (ou renseignée dans Admin → Paramètres) |
 | `PAYDUNYA_PRIVATE_KEY` | *(vide)* | Clé privée PayDunya (`test_private_...` / `live_private_...`) |
 | `PAYDUNYA_TOKEN` | *(vide)* | Token d'application PayDunya |
+| `PAYDUNYA_WITHDRAW_PHONE` | *(vide)* | Numéro Wave du propriétaire pour le retrait automatique PayDunya Disburse |
 | `PUBLIC_BASE_URL` | *(auto)* | URL publique HTTPS du site pour le webhook IPN `/api/payments/paydunya/ipn` |
 
 ## 3. Déploiement Docker (non-root + volume `/data` + HEALTHCHECK)

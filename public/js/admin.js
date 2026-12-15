@@ -456,7 +456,14 @@ async function renderOrdersTab(silent = false) {
         <td><strong>${esc(o.number)}</strong><br/><span class="mono-label" style="color:var(--muted)">${fmtDate(o.created_at)}</span></td>
         <td><strong>${esc(o.customer_name)}</strong><br/><span style="color:var(--muted);font-size:12px">${esc(o.customer_email)}</span></td>
         <td><span class="status-pill ${statusClass(o.status)}">${esc(o.status)}</span></td>
-        <td><span class="mono-label">${esc(o.payment_status)}</span></td>
+        <td>
+          <span class="mono-label">${esc(o.payment_status)}</span>
+          ${o.disburse_status === 'Effectué'
+            ? '<br/><span class="status-pill st-delivered" style="margin-top:4px">Retrait Wave ✓</span>'
+            : o.disburse_status === 'Erreur'
+              ? '<br/><span class="status-pill st-cancelled" style="margin-top:4px">Retrait erreur</span>'
+              : ''}
+        </td>
         <td><strong>${fmtPrice(o.total)}</strong></td>
         <td>
           <div class="actions-row">
@@ -554,8 +561,16 @@ async function openOrderModal(orderId) {
         <p style="margin:6px 0"><strong>${esc(order.customer_name)}</strong><br/>${esc(order.customer_email)}<br/>${esc(order.customer_phone)}</p>
       </div>
       <div>
-        <span class="mono-label" style="color:var(--muted)">MONTANTS</span>
-        <p style="margin:6px 0">Sous-total : ${fmtPrice(order.subtotal)}<br/>Livraison : ${fmtPrice(order.shipping)}<br/><strong>Total : ${fmtPrice(order.total)}</strong></p>
+        <span class="mono-label" style="color:var(--muted)">MONTANTS &amp; RETRAIT WAVE</span>
+        <p style="margin:6px 0">
+          Sous-total : ${fmtPrice(order.subtotal)}<br/>
+          Livraison : ${fmtPrice(order.shipping)}<br/>
+          <strong>Total : ${fmtPrice(order.total)}</strong><br/>
+          <span class="mono-label" style="color:var(--muted)">Retrait PayDunya → Wave :</span>
+          <strong>${esc(order.disburse_status || 'Non déclenché')}</strong>
+          ${order.disburse_token ? `<br/><span class="mono-label" style="color:var(--muted)">${esc(order.disburse_token)}</span>` : ''}
+          ${order.disburse_error ? `<br/><span style="color:#b42318;font-size:11px">${esc(order.disburse_error)}</span>` : ''}
+        </p>
       </div>
     </div>
 
@@ -619,6 +634,7 @@ async function openOrderModal(orderId) {
           <button type="submit" class="btn-pill btn-dark">Enregistrer &amp; ouvrir Gmail ↗</button>
           <button type="button" id="oe-gmail-direct" class="btn-pill btn-lime">Envoyer dans Gmail (avec logo) ↗</button>
           <button type="button" id="oe-gmail-info" class="btn-pill btn-outline">Demander une info (Gmail) ↗</button>
+          ${order.disburse_status !== 'Effectué' ? `<button type="button" id="oe-disburse-btn" class="btn-pill btn-outline">Retirer vers mon Wave ↗</button>` : ''}
         </div>
         <button type="button" id="oe-delete" class="btn-pill btn-danger btn-sm">Supprimer</button>
       </div>
@@ -640,6 +656,21 @@ async function openOrderModal(orderId) {
   $('#oe-gmail-info').addEventListener('click', () => {
     openOrderGmailWithLogo(order, $('#oe-status').value, $('#oe-note').value, 'order_info_request');
   });
+  const disbBtn = $('#oe-disburse-btn');
+  if (disbBtn) {
+    disbBtn.addEventListener('click', async () => {
+      disbBtn.disabled = true;
+      try {
+        await api(`/api/admin/orders/${order.id}/disburse`, { method: 'POST', body: '{}' });
+        toast('Retrait Wave PayDunya déclenché ✓');
+        closeModal();
+        renderOrdersTab(false);
+      } catch (err) {
+        toast(err.message);
+        disbBtn.disabled = false;
+      }
+    });
+  }
 
   $('#order-edit-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1191,7 +1222,7 @@ async function renderSettingsTab() {
 
       <div class="card">
         <div class="card-head">
-          <h2>Paiement Wave via PayDunya</h2>
+          <h2>Paiement &amp; Retrait automatique Wave via PayDunya</h2>
           <span class="status-pill ${settings.paydunya_master_key && settings.paydunya_private_key && settings.paydunya_token ? 'st-delivered' : 'st-pending'}">
             ${settings.paydunya_master_key && settings.paydunya_private_key && settings.paydunya_token ? `Actif · ${(settings.paydunya_mode || 'sandbox').toUpperCase()}` : 'Clés à renseigner'}
           </span>
@@ -1205,16 +1236,23 @@ async function renderSettingsTab() {
             </select>
           </div>
           <div class="field">
-            <label class="mono-label">URL PUBLIQUE DU SITE (HTTPS)</label>
-            <input name="public_base_url" value="${esc(settings.public_base_url || '')}" placeholder="https://votre-domaine.com" />
+            <label class="mono-label">NUMÉRO WAVE PROPRIÉTAIRE (RETRAIT AUTO)</label>
+            <input name="paydunya_withdraw_phone" value="${esc(settings.paydunya_withdraw_phone || '')}" placeholder="+221 77 000 00 00" />
           </div>
           <div class="field">
-            <label class="mono-label">URL IPN À COLLER DANS PAYDUNYA</label>
-            <input type="text" readonly value="${esc((settings.public_base_url || window.location.origin).replace(/\/+$/, ''))}/api/payments/paydunya/ipn" />
+            <label class="mono-label">URL PUBLIQUE DU SITE (HTTPS)</label>
+            <input name="public_base_url" value="${esc(settings.public_base_url || '')}" placeholder="https://votre-domaine.com" />
           </div>
           <div class="field"><label class="mono-label">PAYDUNYA MASTER KEY</label><input name="paydunya_master_key" type="password" value="${esc(settings.paydunya_master_key || '')}" placeholder="Clé principale (Master Key)" /></div>
           <div class="field"><label class="mono-label">PAYDUNYA PRIVATE KEY</label><input name="paydunya_private_key" type="password" value="${esc(settings.paydunya_private_key || '')}" placeholder="test_private_... ou live_private_..." /></div>
           <div class="field"><label class="mono-label">PAYDUNYA TOKEN</label><input name="paydunya_token" type="password" value="${esc(settings.paydunya_token || '')}" placeholder="Token d'application PayDunya" /></div>
+        </div>
+        <div style="margin-top:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+            <input type="checkbox" name="paydunya_auto_withdraw" ${settings.paydunya_auto_withdraw !== false ? 'checked' : ''} />
+            Déclencher automatiquement le retrait PayDunya vers mon Wave dès que la commande est validée
+          </label>
+          <span class="mono-label" style="color:var(--muted)">IPN : ${esc((settings.public_base_url || window.location.origin).replace(/\/+$/, ''))}/api/payments/paydunya/ipn</span>
         </div>
       </div>
 
@@ -1272,6 +1310,8 @@ async function renderSettingsTab() {
           }
         ],
         paydunya_mode: fd.get('paydunya_mode') || 'sandbox',
+        paydunya_auto_withdraw: fd.get('paydunya_auto_withdraw') === 'on',
+        paydunya_withdraw_phone: fd.get('paydunya_withdraw_phone') || '',
         public_base_url: fd.get('public_base_url') || '',
         paydunya_master_key: fd.get('paydunya_master_key') || '',
         paydunya_private_key: fd.get('paydunya_private_key') || '',

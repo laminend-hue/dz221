@@ -13,6 +13,8 @@ const tmpDb = path.join(tmpDir, 'test.sqlite');
 const { server, db } = createAppServer({ dbPath: tmpDb });
 saveSettings(db, {
   paydunya_mode: 'mock',
+  paydunya_auto_withdraw: true,
+  paydunya_withdraw_phone: '+221771112233',
   paydunya_master_key: 'test_master_key',
   paydunya_private_key: 'test_priv_key',
   paydunya_token: 'test_tok'
@@ -226,6 +228,17 @@ try {
       body: JSON.stringify({ status: 'Confirmée' })
     });
     assert.equal(badCsrf.status, 403);
+
+    // Vérifier que l'IPN PayDunya a bien marqué la commande Payée et déclenché le retrait Wave auto
+    const detailRes = await fetch(`${BASE}/api/admin/orders/${createdOrderId}`, {
+      headers: { Cookie: sessionCookie }
+    });
+    assert.equal(detailRes.status, 200);
+    const { order } = await detailRes.json();
+    assert.equal(order.payment_status, 'Payée');
+    assert.equal(order.status, 'Confirmée');
+    assert.equal(order.disburse_status, 'Effectué');
+    assert.ok(order.disburse_token.startsWith('mock_disb_'));
   });
 
   await test('Transitions statut commande : restitution stock sur Annulée puis re-déduction à la réouverture', async () => {

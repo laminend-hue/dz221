@@ -56,6 +56,8 @@
       }
     ],
     "paydunya_mode": "sandbox",
+    "paydunya_auto_withdraw": true,
+    "paydunya_withdraw_phone": "",
     "paydunya_master_key": "",
     "paydunya_private_key": "",
     "paydunya_token": "",

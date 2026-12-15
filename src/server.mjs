@@ -14,11 +14,13 @@ import {
   UPLOADS_DIR
 } from './config.mjs';
 import {
+  claimOrderForDisburse,
   createOrderAtomic,
   createProduct,
   deleteOrderAdmin,
   deleteProduct,
   duplicateProduct,
+  finalizeOrderDisburse,
   getDashboardData,
   getDb,
   getOrderDetails,
@@ -35,6 +37,7 @@ import {
 import {
   confirmPaydunyaInvoice,
   createPaydunyaInvoice,
+  disbursePaydunyaToWave,
   getPaydunyaConfig,
   verifyPaydunyaIpnHash
 } from './paydunya.mjs';
@@ -206,6 +209,28 @@ function serveStaticFile(req, res, rootDir, relPath, { isUpload = false } = {}) 
   fs.createReadStream(fullPath).pipe(res);
 }
 
+async function triggerAutoDisburseIfEligible(db, orderId, req, { force = false, actorEmail = 'paydunya-disburse' } = {}) {
+  const settings = getSettings(db);
+  const cfg = getPaydunyaConfig(settings);
+  if (!force && !cfg.autoWithdraw) return { skipped: true, reason: 'Retrait auto désactivé' };
+  if (!cfg.configured || !cfg.withdrawPhone) {
+    return { skipped: true, reason: 'Numéro Wave ou clés PayDunya non configurés' };
+  }
+  const claimed = claimOrderForDisburse(db, orderId);
+  if (!claimed) return { skipped: true, already: true };
+
+  const proto = req?.headers?.['x-forwarded-proto'] || 'http';
+  const fallbackOrigin = `${proto}://${req?.headers?.host || '127.0.0.1:3000'}`;
+  try {
+    const resDisb = await disbursePaydunyaToWave(claimed, settings, fallbackOrigin);
+    finalizeOrderDisburse(db, claimed.id, { ok: true, token: resDisb.disburse_token, actorEmail });
+    return { ok: true, disburse_token: resDisb.disburse_token };
+  } catch (err) {
+    finalizeOrderDisburse(db, claimed.id, { ok: false, error: err.message, actorEmail });
+    return { ok: false, error: err.message };
+  }
+}
+
 export function createAppServer({ dbPath } = {}) {
   const db = getDb(dbPath);
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -266,6 +291,8 @@ export function createAppServer({ dbPath } = {}) {
         delete publicSettings.paydunya_master_key;
         delete publicSettings.paydunya_private_key;
         delete publicSettings.paydunya_token;
+        delete publicSettings.paydunya_withdraw_phone;
+        delete publicSettings.paydunya_auto_withdraw;
         const pdCfg = getPaydunyaConfig(settings);
         publicSettings.paydunya_configured = pdCfg.configured;
         publicSettings.paydunya_mode = pdCfg.mode;
@@ -368,10 +395,59 @@ export function createAppServer({ dbPath } = {}) {
         const check = await confirmPaydunyaInvoice(invoiceToken, settings);
         if (check.ok && check.data?.status === 'completed') {
           const ordNum = check.data?.custom_data?.order_number || orderNumber;
-          markOrderPaidByPaydunya(db, invoiceToken, ordNum);
+          const paid = markOrderPaidByPaydunya(db, invoiceToken, ordNum);
+          if (paid?.order?.id) {
+            await triggerAutoDisburseIfEligible(db, paid.order.id, req);
+          }
           return sendJson(res, 200, { ok: true, status: 'completed' });
         }
         return sendJson(res, 200, { ok: true, status: check.data?.status || 'pending' });
+      }
+
+      // --- WEBHOOK IPN RETRAIT (DISBURSE PAYDUNYA) ---
+      if (pathname === '/api/payments/paydunya/disburse-ipn' && method === 'POST') {
+        const rawBuf = await readBodyBuffer(req, MAX_JSON_BYTES);
+        const rawStr = rawBuf.toString('utf8');
+        let receivedHash = '';
+        let disbToken = '';
+        let disbStatus = '';
+
+        const ct = (req.headers['content-type'] || '').toLowerCase();
+        if (ct.includes('application/json')) {
+          try {
+            const j = JSON.parse(rawStr);
+            receivedHash = j?.hash || j?.data?.hash || '';
+            disbToken = j?.disburse_token || j?.token || j?.data?.disburse_token || '';
+            disbStatus = String(j?.status || j?.data?.status || '').toLowerCase();
+          } catch { /* ignore */ }
+        } else {
+          const params = new URLSearchParams(rawStr);
+          receivedHash = params.get('hash') || params.get('data[hash]') || '';
+          disbToken = params.get('disburse_token') || params.get('token') || '';
+          disbStatus = String(params.get('status') || '').toLowerCase();
+        }
+
+        const settings = getSettings(db);
+        const cfg = getPaydunyaConfig(settings);
+        if (!cfg.configured || !verifyPaydunyaIpnHash(receivedHash, disbToken, cfg.masterKey)) {
+          return sendJson(res, 401, { error: 'Signature IPN Disburse invalide.' });
+        }
+        if (disbToken) {
+          const ord = db.prepare('SELECT id FROM orders WHERE disburse_token = ?').get(disbToken);
+          if (ord) {
+            if (disbStatus === 'success') {
+              finalizeOrderDisburse(db, ord.id, { ok: true, token: disbToken, actorEmail: 'paydunya-disburse-ipn' });
+            } else if (disbStatus === 'failed') {
+              finalizeOrderDisburse(db, ord.id, {
+                ok: false,
+                token: disbToken,
+                error: 'Échec signalé par IPN PayDunya',
+                actorEmail: 'paydunya-disburse-ipn'
+              });
+            }
+          }
+        }
+        return sendJson(res, 200, { ok: true });
       }
 
       // --- VÉRIFICATION RETOUR CLIENT PAYDUNYA ---
@@ -390,7 +466,10 @@ export function createAppServer({ dbPath } = {}) {
             const settings = getSettings(db);
             const check = await confirmPaydunyaInvoice(row.payment_token, settings);
             if (check.ok && check.data?.status === 'completed') {
-              markOrderPaidByPaydunya(db, row.payment_token, row.number);
+              const paid = markOrderPaidByPaydunya(db, row.payment_token, row.number);
+              if (paid?.order?.id) {
+                await triggerAutoDisburseIfEligible(db, paid.order.id, req);
+              }
               return sendJson(res, 200, {
                 paid: true,
                 order_number: row.number,
@@ -580,6 +659,26 @@ export function createAppServer({ dbPath } = {}) {
           return sendJson(res, 200, { orders });
         }
 
+        const orderDisburseMatch = /^\/api\/admin\/orders\/(\d+)\/disburse$/.exec(pathname);
+        if (orderDisburseMatch && method === 'POST') {
+          if (!hasRole(actor, 'admin')) return sendJson(res, 403, { error: 'Permission insuffisante.' });
+          const oid = Number(orderDisburseMatch[1]);
+          const outcome = await triggerAutoDisburseIfEligible(db, oid, req, {
+            force: true,
+            actorEmail: actor.email
+          });
+          if (outcome.ok) {
+            recordAudit(db, actor, 'Retrait Wave PayDunya déclenché', 'order', oid, {
+              disburse_token: outcome.disburse_token
+            });
+            return sendJson(res, 200, { ok: true, order: getOrderDetails(db, oid) });
+          }
+          return sendJson(res, 400, {
+            error: outcome.error || outcome.reason || 'Retrait déjà effectué ou commande non éligible.',
+            order: getOrderDetails(db, oid)
+          });
+        }
+
         const orderIdMatch = /^\/api\/admin\/orders\/(\d+)$/.exec(pathname);
         if (orderIdMatch) {
           const oid = Number(orderIdMatch[1]);
@@ -596,7 +695,13 @@ export function createAppServer({ dbPath } = {}) {
                 status: updated.status,
                 payment_status: updated.payment_status
               });
-              return sendJson(res, 200, { order: updated });
+              if (
+                (updated.status === 'Confirmée' || updated.payment_status === 'Payée') &&
+                updated.disburse_status !== 'Effectué'
+              ) {
+                await triggerAutoDisburseIfEligible(db, updated.id, req, { actorEmail: actor.email });
+              }
+              return sendJson(res, 200, { order: getOrderDetails(db, oid) });
             } catch (err) {
               return sendJson(res, 400, { error: err.message });
             }

@@ -1,5 +1,13 @@
 import crypto from 'node:crypto';
 
+export function normalizeWavePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00221') && digits.length >= 14) return digits.slice(5);
+  if (digits.startsWith('221') && digits.length >= 12) return digits.slice(3);
+  return digits;
+}
+
 export function getPaydunyaConfig(settings = {}) {
   const modeRaw = (process.env.PAYDUNYA_MODE || settings.paydunya_mode || 'sandbox').toLowerCase();
   const mode =
@@ -12,19 +20,31 @@ export function getPaydunyaConfig(settings = {}) {
   const privateKey = (process.env.PAYDUNYA_PRIVATE_KEY || settings.paydunya_private_key || '').trim();
   const token = (process.env.PAYDUNYA_TOKEN || settings.paydunya_token || '').trim();
   const publicBaseUrl = (process.env.PUBLIC_BASE_URL || settings.public_base_url || '').trim().replace(/\/+$/, '');
+  const autoWithdraw = settings.paydunya_auto_withdraw !== false;
+  const withdrawPhone = normalizeWavePhone(
+    process.env.PAYDUNYA_WITHDRAW_PHONE || settings.paydunya_withdraw_phone || ''
+  );
 
   const baseUrl =
     mode === 'live'
       ? 'https://app.paydunya.com/api/v1'
       : 'https://app.paydunya.com/sandbox-api/v1';
 
+  const disburseBaseUrl =
+    mode === 'live'
+      ? 'https://app.paydunya.com/api/v2'
+      : 'https://app.paydunya.com/sandbox-api/v2';
+
   return {
     mode,
     baseUrl,
+    disburseBaseUrl,
     masterKey,
     privateKey,
     token,
     publicBaseUrl,
+    autoWithdraw,
+    withdrawPhone,
     configured: Boolean(masterKey && privateKey && token)
   };
 }
@@ -53,7 +73,8 @@ export async function createPaydunyaInvoice(order, settings, fallbackOrigin = 'h
     return {
       token,
       checkout_url: `${siteUrl}/?payment=success&order=${encodeURIComponent(order.number)}`,
-      mode: 'mock'
+      mode: 'mock',
+      softpay: true
     };
   }
   const brand = settings.brand_name || 'DRIP ZONE 221';
@@ -108,10 +129,38 @@ export async function createPaydunyaInvoice(order, settings, fallbackOrigin = 'h
     );
   }
 
+  let checkoutUrl = data.response_text;
+  let softpayUsed = false;
+
+  // Débit Wave direct via PayDunya SoftPay (si disponible sur le compte marchand)
+  const wavePhone = normalizeWavePhone(order.customer_phone);
+  if (wavePhone.length >= 8) {
+    try {
+      const softRes = await fetch(`${cfg.baseUrl}/softpay/wave-senegal`, {
+        method: 'POST',
+        headers: buildHeaders(cfg),
+        body: JSON.stringify({
+          wave_senegal_fullName: order.customer_name || 'Client',
+          wave_senegal_email: order.customer_email || settings.email || 'client@dripzone221.sn',
+          wave_senegal_phone: wavePhone,
+          wave_senegal_payment_token: data.token
+        })
+      });
+      const softData = await softRes.json().catch(() => ({}));
+      if (softRes.ok && softData.success && softData.url) {
+        checkoutUrl = softData.url;
+        softpayUsed = true;
+      }
+    } catch {
+      // Fallback transparent sur l'URL checkout PayDunya
+    }
+  }
+
   return {
     token: data.token,
-    checkout_url: data.response_text,
-    mode: cfg.mode
+    checkout_url: checkoutUrl,
+    mode: cfg.mode,
+    softpay: softpayUsed
   };
 }
 
@@ -132,6 +181,73 @@ export async function confirmPaydunyaInvoice(invoiceToken, settings) {
   );
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok && data.response_code === '00', data };
+}
+
+export async function disbursePaydunyaToWave(order, settings, fallbackOrigin = 'http://127.0.0.1:3000') {
+  const cfg = getPaydunyaConfig(settings);
+  if (!cfg.configured) {
+    throw new Error('PayDunya non configuré pour le retrait automatique.');
+  }
+  if (!cfg.withdrawPhone || cfg.withdrawPhone.length < 8) {
+    throw new Error('Numéro Wave du propriétaire non configuré dans Admin → Paramètres.');
+  }
+  const amount = Math.round(Number(order.total) || 0);
+  if (amount <= 0) {
+    throw new Error('Montant de retrait invalide.');
+  }
+
+  if (cfg.mode === 'mock') {
+    return {
+      ok: true,
+      disburse_token: `mock_disb_${order.number}`,
+      status: 'success',
+      tx_id: `TX-${order.number}`
+    };
+  }
+
+  const siteUrl = cfg.publicBaseUrl || fallbackOrigin.replace(/\/+$/, '');
+
+  // Étape 1 : Initialiser l'invoice de décaissement (Disburse API v2)
+  const gRes = await fetch(`${cfg.disburseBaseUrl}/disburse/get-invoice`, {
+    method: 'POST',
+    headers: buildHeaders(cfg),
+    body: JSON.stringify({
+      account_alias: cfg.withdrawPhone,
+      amount,
+      withdraw_mode: 'wave-senegal',
+      callback_url: `${siteUrl}/api/payments/paydunya/disburse-ipn`
+    })
+  });
+  const gData = await gRes.json().catch(() => ({}));
+  const disbToken = gData.disburse_token || gData.token || '';
+  if (!gRes.ok || gData.response_code !== '00' || !disbToken) {
+    throw new Error(
+      `Retrait PayDunya (étape 1) refusé (${gData.response_code || gRes.status}) : ${gData.response_text || gData.description || 'Erreur inconnue'}`
+    );
+  }
+
+  // Étape 2 : Soumettre et exécuter le transfert vers le compte Wave du propriétaire
+  const sRes = await fetch(`${cfg.disburseBaseUrl}/disburse/submit-invoice`, {
+    method: 'POST',
+    headers: buildHeaders(cfg),
+    body: JSON.stringify({
+      disburse_token: disbToken,
+      disburse_id: order.number
+    })
+  });
+  const sData = await sRes.json().catch(() => ({}));
+  if (!sRes.ok || sData.response_code !== '00') {
+    throw new Error(
+      `Retrait PayDunya (étape 2) refusé (${sData.response_code || sRes.status}) : ${sData.response_text || sData.description || 'Erreur inconnue'}`
+    );
+  }
+
+  return {
+    ok: true,
+    disburse_token: disbToken,
+    status: sData.status || 'success',
+    tx_id: sData.transaction_id || ''
+  };
 }
 
 export function verifyPaydunyaIpnHash(receivedHash, invoiceToken, masterKey) {

@@ -214,6 +214,15 @@ function initSchema(db) {
   if (!orderCols.includes('payment_token')) {
     db.exec("ALTER TABLE orders ADD COLUMN payment_token TEXT NOT NULL DEFAULT '';");
   }
+  if (!orderCols.includes('disburse_status')) {
+    db.exec("ALTER TABLE orders ADD COLUMN disburse_status TEXT NOT NULL DEFAULT '';");
+  }
+  if (!orderCols.includes('disburse_token')) {
+    db.exec("ALTER TABLE orders ADD COLUMN disburse_token TEXT NOT NULL DEFAULT '';");
+  }
+  if (!orderCols.includes('disburse_error')) {
+    db.exec("ALTER TABLE orders ADD COLUMN disburse_error TEXT NOT NULL DEFAULT '';");
+  }
 }
 
 export function slugify(text) {
@@ -809,6 +818,9 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
       order: {
         id: orderId,
         number,
+        customer_name: customerName,
+        customer_email: customerEmail,
+        customer_phone: customerPhone,
         status: 'En attente',
         subtotal,
         shipping,
@@ -862,6 +874,55 @@ export function markOrderPaidByPaydunya(db, token, orderNumber = '') {
     throw err;
   }
   return { alreadyPaid: false, order: db.prepare('SELECT * FROM orders WHERE id = ?').get(target.id) };
+}
+
+export function claimOrderForDisburse(db, orderId) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(orderId));
+    if (
+      !row ||
+      row.disburse_status === 'En cours' ||
+      row.disburse_status === 'Effectué' ||
+      RESTOCK_STATUSES.has(row.status)
+    ) {
+      db.exec('COMMIT');
+      return null;
+    }
+    db.prepare(
+      "UPDATE orders SET disburse_status = 'En cours', disburse_error = '', updated_at = datetime('now') WHERE id = ?"
+    ).run(row.id);
+    db.exec('COMMIT');
+    return row;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export function finalizeOrderDisburse(db, orderId, { ok, token = '', error = '', actorEmail = 'paydunya-disburse' }) {
+  const cur = db.prepare('SELECT status, disburse_token FROM orders WHERE id = ?').get(Number(orderId));
+  if (!cur) return null;
+  const nextDisburseStatus = ok ? 'Effectué' : 'Erreur';
+  const nextToken = token || cur.disburse_token || '';
+  const nextErr = ok ? '' : String(error || '').slice(0, 300);
+
+  db.prepare(
+    "UPDATE orders SET disburse_status = ?, disburse_token = ?, disburse_error = ?, updated_at = datetime('now') WHERE id = ?"
+  ).run(nextDisburseStatus, nextToken, nextErr, Number(orderId));
+
+  db.prepare(
+    'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(
+    Number(orderId),
+    ok ? 'Retrait auto Wave effectué via PayDunya' : 'Échec retrait auto Wave',
+    cur.status,
+    cur.status,
+    ok ? `Disburse Token : ${nextToken}` : nextErr,
+    actorEmail
+  );
+
+  return db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(orderId));
 }
 
 export function getOrderDetails(db, id) {
