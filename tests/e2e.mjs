@@ -76,21 +76,23 @@ try {
   const initialStock = firstVariant.stock;
   const idemKey = 'test-idem-key-001';
 
-  await test('POST /api/orders refuse paiement à la livraison + déduit stock atomiquement via PayDunya Wave + IPN SHA-512 + Idempotency-Key', async () => {
-    const rejectedCod = await fetch(`${BASE}/api/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE },
-      body: JSON.stringify({
-        customer_name: 'Fatou Sall',
-        customer_email: 'fatou.sall@example.com',
-        customer_phone: '+221771234567',
-        delivery_zone: 'Almadies / Ngor / Mamelles',
-        address: 'Route des Almadies, Dakar',
-        payment_method: 'Paiement à la livraison',
-        items: [{ variant_id: firstVariant.id, quantity: 1 }]
-      })
-    });
-    assert.equal(rejectedCod.status, 400);
+  await test('POST /api/orders rejette livraison/Orange Money/virement + déduit stock atomiquement via PayDunya Wave + IPN SHA-512 + Idempotency-Key', async () => {
+    for (const badPm of ['Paiement à la livraison', 'Orange Money', 'Virement bancaire']) {
+      const rejected = await fetch(`${BASE}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: BASE },
+        body: JSON.stringify({
+          customer_name: 'Fatou Sall',
+          customer_email: 'fatou.sall@example.com',
+          customer_phone: '+221771234567',
+          delivery_zone: 'Almadies / Ngor / Mamelles',
+          address: 'Route des Almadies, Dakar',
+          payment_method: badPm,
+          items: [{ variant_id: firstVariant.id, quantity: 1 }]
+        })
+      });
+      assert.equal(rejected.status, 400);
+    }
 
     const payload = {
       customer_name: 'Fatou Sall',

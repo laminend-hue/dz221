@@ -645,10 +645,11 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
   const address = sanitizeText(payload.address, 300);
   const city = sanitizeText(payload.city || 'Dakar', 80);
   const deliveryZone = sanitizeText(payload.delivery_zone, 120);
-  const paymentMethod = sanitizeText(payload.payment_method || 'Wave (via PayDunya)', 100);
-  if (/livraison|^cod$/i.test(paymentMethod)) {
-    throw new Error('Le paiement à la livraison n’est plus accepté. Veuillez régler via PayDunya (Wave).');
+  const rawPm = sanitizeText(payload.payment_method || 'Wave (via PayDunya)', 100);
+  if (rawPm !== 'Wave (via PayDunya)') {
+    throw new Error('Seul le paiement Wave (via PayDunya) est accepté.');
   }
+  const paymentMethod = 'Wave (via PayDunya)';
   const note = sanitizeText(payload.note, 600);
   const items = Array.isArray(payload.items) ? payload.items : [];
 

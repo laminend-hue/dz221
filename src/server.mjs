@@ -296,9 +296,10 @@ export function createAppServer({ dbPath } = {}) {
         if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
         const body = await readJsonBody(req);
         const idemKey = sanitizeText(req.headers['idempotency-key'] || body.idempotency_key || '', 120);
-        if (/livraison|^cod$/i.test(String(body.payment_method || ''))) {
+        const rawPm = sanitizeText(body.payment_method || 'Wave (via PayDunya)', 100);
+        if (rawPm !== 'Wave (via PayDunya)') {
           return sendJson(res, 400, {
-            error: 'Le paiement à la livraison n’est plus accepté. Veuillez régler via PayDunya (Wave).'
+            error: 'Seul le paiement Wave (via PayDunya) est accepté.'
           });
         }
         const isPaydunyaWave = true;

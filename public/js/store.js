@@ -964,35 +964,14 @@ function renderCheckoutOptions() {
     .join('') || `<option value="Dakar" data-fee="${state.settings.flat_shipping || 0}">Dakar — ${formatPrice(state.settings.flat_shipping || 0)}</option>`;
 
   const pmWrap = $('#co-payment-methods');
-  const methods = (state.settings.payment_methods || []).filter(
-    (m) => m.enabled !== false && !/livraison|^cod$/i.test(String(m.id || '') + ' ' + String(m.label || ''))
-  );
-  const effective = methods.length
-    ? methods
-    : [
-        {
-          id: 'paydunya_wave',
-          label: 'Wave (via PayDunya)',
-          instructions: 'Paiement instantané et sécurisé par Wave Sénégal via PayDunya.'
-        }
-      ];
-
-  pmWrap.innerHTML = effective
-    .map(
-      (m, i) => `
+  const waveInstr =
+    'Paiement unique, instantané et sécurisé par Wave Sénégal via PayDunya. Vous serez redirigé vers Wave / PayDunya pour confirmer.';
+  pmWrap.innerHTML = `
       <label class="payment-opt">
-        <input type="radio" name="payment_method" value="${m.label}" data-instructions="${(m.instructions || '').replace(/"/g, '&quot;')}" ${i === 0 ? 'checked' : ''} />
-        <span>${m.label}</span>
-      </label>`
-    )
-    .join('');
-
-  const updateInstr = () => {
-    const checked = pmWrap.querySelector('input[name="payment_method"]:checked');
-    $('#co-payment-instructions').textContent = checked?.dataset.instructions || '';
-  };
-  pmWrap.querySelectorAll('input').forEach((inp) => inp.addEventListener('change', updateInstr));
-  updateInstr();
+        <input type="radio" name="payment_method" value="Wave (via PayDunya)" checked />
+        <span>Wave (via PayDunya)</span>
+      </label>`;
+  $('#co-payment-instructions').textContent = waveInstr;
   zoneSelect.onchange = updateCheckoutTotals;
 }
 

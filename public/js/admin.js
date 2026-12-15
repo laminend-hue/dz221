@@ -594,7 +594,7 @@ async function openOrderModal(orderId) {
         </div>
         <div class="field">
           <label class="mono-label">MODE PAIEMENT</label>
-          <input name="payment_method" value="${esc(order.payment_method)}" />
+          <input name="payment_method" value="Wave (via PayDunya)" readonly />
         </div>
       </div>
 
@@ -1219,16 +1219,10 @@ async function renderSettingsTab() {
       </div>
 
       <div class="card">
-        <div class="card-head"><h2>Zones de livraison &amp; Paiement (JSON)</h2></div>
-        <div class="form-grid-2">
-          <div class="field">
-            <label class="mono-label">ZONES DE LIVRAISON</label>
-            <textarea name="delivery_zones" rows="8">${esc(JSON.stringify(settings.delivery_zones || [], null, 2))}</textarea>
-          </div>
-          <div class="field">
-            <label class="mono-label">MODES DE PAIEMENT &amp; INSTRUCTIONS</label>
-            <textarea name="payment_methods" rows="8">${esc(JSON.stringify(settings.payment_methods || [], null, 2))}</textarea>
-          </div>
+        <div class="card-head"><h2>Zones de livraison &amp; Conditions</h2></div>
+        <div class="field">
+          <label class="mono-label">ZONES DE LIVRAISON (JSON)</label>
+          <textarea name="delivery_zones" rows="6">${esc(JSON.stringify(settings.delivery_zones || [], null, 2))}</textarea>
         </div>
         <div class="field" style="margin-top:12px">
           <label class="mono-label">CONDITIONS DE VENTE / ÉCHANGE</label>
@@ -1268,7 +1262,15 @@ async function renderSettingsTab() {
         flat_shipping: Number(fd.get('flat_shipping') || 0),
         free_shipping_threshold: Number(fd.get('free_shipping_threshold') || 0),
         delivery_zones: JSON.parse(fd.get('delivery_zones') || '[]'),
-        payment_methods: JSON.parse(fd.get('payment_methods') || '[]'),
+        payment_methods: [
+          {
+            id: 'paydunya_wave',
+            label: 'Wave (via PayDunya)',
+            enabled: true,
+            instructions:
+              'Paiement unique, instantané et sécurisé par Wave Sénégal via PayDunya. Vous serez redirigé vers Wave / PayDunya pour confirmer.'
+          }
+        ],
         paydunya_mode: fd.get('paydunya_mode') || 'sandbox',
         public_base_url: fd.get('public_base_url') || '',
         paydunya_master_key: fd.get('paydunya_master_key') || '',
