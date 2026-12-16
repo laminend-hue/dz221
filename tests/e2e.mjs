@@ -4,22 +4,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { createAppServer } from '../src/server.mjs';
 import { saveSettings } from '../src/db.mjs';
-import { getFlutterwaveConfig } from '../src/flutterwave.mjs';
+import { computeDexpayWebhookSignature, getDexpayConfig } from '../src/dexpay.mjs';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD } from '../src/config.mjs';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dz221-e2e-'));
 const tmpDb = path.join(tmpDir, 'test.sqlite');
-const mockTransactions = {};
+const mockSessions = {};
+const MOCK_SECRET = 'sk_test_mock_secret_key_123';
 
 const { server, db } = createAppServer({
   dbPath: tmpDb,
-  flwConfig: {
+  dexpayConfig: {
     env: 'mock',
-    publicKey: 'FLWPUBK_TEST-mock',
-    secretKey: 'FLWSECK_TEST-mock',
-    webhookHash: 'mock_webhook_hash_123',
+    apiKey: 'pk_test_mock_api_key_123',
+    apiSecret: MOCK_SECRET,
     publicBaseUrl: '',
-    mockTransactions
+    mockSessions
   }
 });
 
@@ -67,20 +67,20 @@ try {
   let firstProduct = null;
   let firstVariant = null;
   await test('GET /api/storefront & route /payment/return (aucune clé secrète exposée)', async () => {
-    const returnPage = await fetch(`${BASE}/payment/return?status=cancelled&tx_ref=DZ221-TEST`);
+    const returnPage = await fetch(`${BASE}/payment/return?status=cancelled&ref=DZ221-TEST`);
     assert.equal(returnPage.status, 200);
     assert.ok((returnPage.headers.get('content-type') || '').includes('text/html'));
 
     const res = await fetch(`${BASE}/api/storefront`);
     assert.equal(res.status, 200);
     const raw = await res.text();
-    assert.ok(!raw.includes('FLWSECK_'));
-    assert.ok(!raw.includes('mock_webhook_hash_123'));
+    assert.ok(!raw.includes('sk_test_'));
+    assert.ok(!raw.includes('pk_test_'));
     const data = JSON.parse(raw);
     assert.equal(data.settings.brand_name, 'DRIP ZONE 221');
     assert.equal(data.settings.email, 'owele60@gmail.com');
-    assert.equal(data.settings.flutterwave_configured, true);
-    assert.equal(data.settings.flutterwave_mode, 'mock');
+    assert.equal(data.settings.dexpay_configured, true);
+    assert.equal(data.settings.dexpay_mode, 'mock');
     assert.ok(data.products.length >= 6);
     firstProduct = data.products[0];
     firstVariant = firstProduct.colors[0].variants[0];
@@ -91,7 +91,7 @@ try {
   const initialStock = firstVariant.stock;
   const idemKey = 'test-idem-key-001';
 
-  await test('Flutterwave Checkout : création, états cancelled/pending/failed, reprise, verif-hash webhook, contrôle montant/devise & Idempotency-Key', async () => {
+  await test('DexPay Checkout : création, états cancelled/pending/failed, reprise, HMAC-SHA256 webhook, contrôle montant/devise, payout Wave & Idempotency-Key', async () => {
     for (const badPm of ['Paiement à la livraison', 'Orange Money', 'Virement bancaire']) {
       const rejected = await fetch(`${BASE}/api/orders`, {
         method: 'POST',
@@ -113,9 +113,10 @@ try {
       customer_name: 'Fatou Sall',
       customer_email: 'fatou.sall@example.com',
       customer_phone: '+221771234567',
+      wave_phone: '771234567',
       delivery_zone: 'Almadies / Ngor / Mamelles',
       address: 'Route des Almadies, Dakar',
-      payment_method: 'Flutterwave',
+      payment_method: 'Wave',
       items: [{ variant_id: firstVariant.id, quantity: 2 }]
     };
 
@@ -132,8 +133,8 @@ try {
     const d1 = await res1.json();
     assert.equal(d1.replayed, false);
     assert.ok(d1.order.number.startsWith('DZ221-'));
-    assert.ok(d1.payment_url && d1.payment_url.startsWith('https://checkout.flutterwave.com/'));
-    assert.ok(d1.tx_ref && d1.tx_ref.startsWith(d1.order.number));
+    assert.ok(d1.payment_url && d1.payment_url.startsWith('https://checkout.dexpay.africa/'));
+    assert.ok(d1.reference && d1.reference.startsWith(d1.order.number));
     createdOrderId = d1.order.id;
 
     // Vérifier déduction stock atomique
@@ -144,98 +145,117 @@ try {
 
     // 1) Retour client annulé (cancelled) -> pay_status = Annulée, relance possible
     const cancelCheck = await (
-      await fetch(`${BASE}/api/payments/flutterwave/verify?order=${encodeURIComponent(d1.order.number)}&tx_ref=${encodeURIComponent(d1.tx_ref)}&status=cancelled`)
+      await fetch(`${BASE}/api/payments/dexpay/verify?order=${encodeURIComponent(d1.order.number)}&ref=${encodeURIComponent(d1.reference)}&status=cancelled`)
     ).json();
     assert.equal(cancelCheck.paid, false);
     assert.equal(cancelCheck.outcome, 'cancelled');
     assert.equal(cancelCheck.payment_status, 'Annulée');
     assert.equal(cancelCheck.can_retry, true);
 
-    // 2) Relance via POST /api/payments/flutterwave/create
-    const retryRes = await fetch(`${BASE}/api/payments/flutterwave/create`, {
+    // 2) Relance via POST /api/payments/dexpay/create
+    const retryRes = await fetch(`${BASE}/api/payments/dexpay/create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: BASE },
-      body: JSON.stringify({ order_number: d1.order.number, tx_ref: d1.tx_ref })
+      body: JSON.stringify({ order_number: d1.order.number, reference: d1.reference })
     });
     assert.equal(retryRes.status, 200);
     const retryData = await retryRes.json();
-    assert.ok(retryData.payment_url.startsWith('https://checkout.flutterwave.com/'));
-    assert.ok(retryData.tx_ref && retryData.tx_ref !== d1.tx_ref);
+    assert.ok(retryData.payment_url.startsWith('https://checkout.dexpay.africa/'));
+    assert.ok(retryData.reference && retryData.reference !== d1.reference);
     assert.equal(retryData.customer_email, undefined);
 
-    // 3) Statut pending vérifié côté serveur
-    mockTransactions['88000'] = {
-      transactionId: '88000',
-      txRef: retryData.tx_ref,
-      status: 'pending',
+    // 3) Statut PENDING vérifié côté serveur
+    mockSessions[retryData.reference] = {
+      transactionId: 'dex_tx_88000',
+      reference: retryData.reference,
+      status: 'PENDING',
       amount: d1.order.total,
       currency: 'XOF'
     };
     const pendingCheck = await (
-      await fetch(`${BASE}/api/payments/flutterwave/verify?order=${encodeURIComponent(d1.order.number)}&tx_ref=${encodeURIComponent(retryData.tx_ref)}&transaction_id=88000`)
+      await fetch(`${BASE}/api/payments/dexpay/verify?order=${encodeURIComponent(d1.order.number)}&ref=${encodeURIComponent(retryData.reference)}`)
     ).json();
     assert.equal(pendingCheck.paid, false);
     assert.equal(pendingCheck.outcome, 'pending');
     assert.equal(pendingCheck.payment_status, 'En attente');
 
-    // 4) Statut failed vérifié côté serveur
-    mockTransactions['88001'] = {
-      transactionId: '88001',
-      txRef: retryData.tx_ref,
-      status: 'failed',
+    // 4) Statut FAILED vérifié côté serveur
+    mockSessions[retryData.reference] = {
+      transactionId: 'dex_tx_88001',
+      reference: retryData.reference,
+      status: 'FAILED',
       amount: d1.order.total,
       currency: 'XOF'
     };
     const failedCheck = await (
-      await fetch(`${BASE}/api/payments/flutterwave/verify?order=${encodeURIComponent(d1.order.number)}&tx_ref=${encodeURIComponent(retryData.tx_ref)}&transaction_id=88001`)
+      await fetch(`${BASE}/api/payments/dexpay/verify?order=${encodeURIComponent(d1.order.number)}&ref=${encodeURIComponent(retryData.reference)}`)
     ).json();
     assert.equal(failedCheck.paid, false);
     assert.equal(failedCheck.outcome, 'failed');
     assert.equal(failedCheck.payment_status, 'Échouée');
     assert.equal(failedCheck.can_retry, true);
 
-    // 5) Webhook avec mauvais verif-hash -> 401
-    const badWh = await fetch(`${BASE}/api/payments/flutterwave/webhook`, {
+    // 5) Webhook avec mauvaise signature HMAC-SHA256 -> 401
+    const badWhBody = JSON.stringify({
+      event: 'checkout.completed',
+      reference: retryData.reference,
+      transaction_id: 'dex_tx_88003'
+    });
+    const badWh = await fetch(`${BASE}/api/payments/dexpay/webhook`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'verif-hash': 'wrong-hash' },
-      body: JSON.stringify({ event: 'charge.completed', data: { id: 88003, tx_ref: retryData.tx_ref, status: 'successful' } })
+      headers: { 'Content-Type': 'application/json', 'x-webhook-signature': 'deadbeef' },
+      body: badWhBody
     });
     assert.equal(badWh.status, 401);
 
-    // 6) Webhook authentifié mais montant inférieur au total commande -> refusé
-    mockTransactions['88002'] = {
-      transactionId: '88002',
-      txRef: retryData.tx_ref,
-      status: 'successful',
+    // 6) Webhook signé mais montant inférieur au total commande -> refusé par le contrôle serveur
+    mockSessions[retryData.reference] = {
+      transactionId: 'dex_tx_88002',
+      reference: retryData.reference,
+      status: 'COMPLETED',
       amount: d1.order.total - 500,
       currency: 'XOF'
     };
+    const underpaidBody = JSON.stringify({
+      event: 'checkout.completed',
+      reference: retryData.reference,
+      transaction_id: 'dex_tx_88002'
+    });
     const underpaidWh = await (
-      await fetch(`${BASE}/api/payments/flutterwave/webhook`, {
+      await fetch(`${BASE}/api/payments/dexpay/webhook`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'verif-hash': 'mock_webhook_hash_123' },
-        body: JSON.stringify({ event: 'charge.completed', data: { id: 88002, tx_ref: retryData.tx_ref, status: 'successful' } })
+        headers: {
+          'Content-Type': 'application/json',
+          'x-webhook-signature': computeDexpayWebhookSignature(underpaidBody, MOCK_SECRET)
+        },
+        body: underpaidBody
       })
     ).json();
     assert.equal(underpaidWh.paid, false);
     assert.equal(underpaidWh.reason, 'AMOUNT_OR_CURRENCY_MISMATCH');
 
-    // 7) Webhook authentifié + devise XOF + montant exact -> marqué Payée & Confirmée
-    mockTransactions['88003'] = {
-      transactionId: '88003',
-      txRef: retryData.tx_ref,
-      flwRef: 'FLW-REF-88003',
-      status: 'successful',
+    // 7) Webhook signé HMAC-SHA256 + devise XOF + montant exact -> marqué Payée & Confirmée + Payout Wave auto
+    mockSessions[retryData.reference] = {
+      transactionId: 'dex_tx_88003',
+      reference: retryData.reference,
+      status: 'COMPLETED',
       amount: d1.order.total,
-      currency: 'XOF'
+      currency: 'XOF',
+      operator: 'wave'
     };
-    const validWh = await fetch(`${BASE}/api/payments/flutterwave/webhook`, {
+    const validBody = JSON.stringify({
+      event: 'checkout.completed',
+      reference: retryData.reference,
+      transaction_id: 'dex_tx_88003',
+      metadata: { order_number: d1.order.number }
+    });
+    const validWh = await fetch(`${BASE}/api/payments/dexpay/webhook`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'verif-hash': 'mock_webhook_hash_123' },
-      body: JSON.stringify({
-        event: 'charge.completed',
-        data: { id: 88003, tx_ref: retryData.tx_ref, status: 'successful', meta: { order_number: d1.order.number } }
-      })
+      headers: {
+        'Content-Type': 'application/json',
+        'x-webhook-signature': `sha256=${computeDexpayWebhookSignature(validBody, MOCK_SECRET)}`
+      },
+      body: validBody
     });
     assert.equal(validWh.status, 200);
     const whJson = await validWh.json();
@@ -317,7 +337,7 @@ try {
     });
     assert.equal(badCsrf.status, 403);
 
-    // Vérifier que le webhook Flutterwave a bien marqué la commande Payée & Confirmée sans exposer de secrets
+    // Vérifier que le webhook DexPay a bien marqué la commande Payée & Confirmée + versement Wave sans exposer de secrets
     const detailRes = await fetch(`${BASE}/api/admin/orders/${createdOrderId}`, {
       headers: { Cookie: sessionCookie }
     });
@@ -325,8 +345,8 @@ try {
     const { order } = await detailRes.json();
     assert.equal(order.payment_status, 'Payée');
     assert.equal(order.status, 'Confirmée');
-    assert.equal(order.payment_provider, 'flutterwave');
-    assert.equal(order.payment_tx_id, '88003');
+    assert.equal(order.payment_provider, 'dexpay');
+    assert.equal(order.payment_tx_id, 'dex_tx_88003');
     assert.equal(order.payout_status, 'Envoyé');
 
     const admSettingsRes = await fetch(`${BASE}/api/admin/settings`, {
@@ -334,11 +354,10 @@ try {
     });
     assert.equal(admSettingsRes.status, 200);
     const admSettingsRaw = await admSettingsRes.text();
-    assert.ok(!admSettingsRaw.includes('FLWSECK_'));
-    assert.ok(!admSettingsRaw.includes('mock_webhook_hash_123'));
+    assert.ok(!admSettingsRaw.includes('sk_test_'));
     const admSettingsJson = JSON.parse(admSettingsRaw);
-    assert.equal(admSettingsJson.flutterwave.env, 'mock');
-    assert.equal(admSettingsJson.flutterwave.configured, true);
+    assert.equal(admSettingsJson.dexpay.env, 'mock');
+    assert.equal(admSettingsJson.dexpay.configured, true);
   });
 
   await test('Transitions statut commande : restitution stock sur Annulée puis re-déduction à la réouverture', async () => {
@@ -431,22 +450,22 @@ try {
     assert.ok(audit.logs.length >= 3);
   });
 
-  await test('Garde sécurité Flutterwave : mode TEST par défaut & blocage mismatch TEST/LIVE', async () => {
-    const defCfg = getFlutterwaveConfig({ env: '', secretKey: '', publicKey: '', webhookHash: '' });
-    assert.equal(defCfg.env, 'test');
+  await test('Garde sécurité DexPay : mode SANDBOX par défaut & blocage mismatch SANDBOX/LIVE', async () => {
+    const defCfg = getDexpayConfig({ env: '', apiKey: '', apiSecret: '' });
+    assert.equal(defCfg.env, 'sandbox');
     assert.equal(defCfg.configured, false);
 
-    const badTestWithLiveKey = getFlutterwaveConfig({ env: 'test', secretKey: 'FLWSECK-live123', publicKey: 'FLWPUBK-live123' });
-    assert.equal(badTestWithLiveKey.keyMismatch, true);
-    assert.equal(badTestWithLiveKey.configured, false);
+    const badSandboxWithLiveKey = getDexpayConfig({ env: 'sandbox', apiKey: 'pk_live_123', apiSecret: 'sk_live_123' });
+    assert.equal(badSandboxWithLiveKey.keyMismatch, true);
+    assert.equal(badSandboxWithLiveKey.configured, false);
 
-    const badLiveWithTestKey = getFlutterwaveConfig({ env: 'live', secretKey: 'FLWSECK_TEST-test123', publicKey: 'FLWPUBK_TEST-test123' });
+    const badLiveWithTestKey = getDexpayConfig({ env: 'live', apiKey: 'pk_test_123', apiSecret: 'sk_test_123' });
     assert.equal(badLiveWithTestKey.keyMismatch, true);
     assert.equal(badLiveWithTestKey.configured, false);
 
-    const goodTest = getFlutterwaveConfig({ env: 'test', secretKey: 'FLWSECK_TEST-ok123', publicKey: 'FLWPUBK_TEST-ok123' });
-    assert.equal(goodTest.keyMismatch, false);
-    assert.equal(goodTest.configured, true);
+    const goodSandbox = getDexpayConfig({ env: 'sandbox', apiKey: 'pk_test_ok123', apiSecret: 'sk_test_ok123' });
+    assert.equal(goodSandbox.keyMismatch, false);
+    assert.equal(goodSandbox.configured, true);
   });
 
   console.log(`\nTous les tests E2E ont réussi (${passed}/${passed}) ✓\n`);

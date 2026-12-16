@@ -964,13 +964,13 @@ function renderCheckoutOptions() {
     .join('') || `<option value="Dakar" data-fee="${state.settings.flat_shipping || 0}">Dakar — ${formatPrice(state.settings.flat_shipping || 0)}</option>`;
 
   const pmWrap = $('#co-payment-methods');
-  const flwConfigured = state.settings?.flutterwave_configured !== false;
-  const flwMode = String(state.settings?.flutterwave_mode || 'test').toUpperCase();
-  const flwInstr = flwConfigured
-    ? `Paiement Wave${flwMode === 'TEST' ? ' (mode TEST)' : ''} : le montant est débité automatiquement sur le numéro Wave renseigné ci-dessus. Vous confirmez dans l'app Wave après redirection sécurisée.`
+  const dexConfigured = state.settings?.dexpay_configured !== false;
+  const dexMode = String(state.settings?.dexpay_mode || 'sandbox').toUpperCase();
+  const dexInstr = dexConfigured
+    ? `Paiement Wave${dexMode === 'SANDBOX' ? ' (mode TEST)' : ''} : le montant est débité automatiquement sur le numéro Wave renseigné ci-dessus. Vous confirmez dans l'app Wave après redirection sécurisée.`
     : 'Le paiement Wave est momentanément indisponible.';
-  pmWrap.innerHTML = '<input type="hidden" name="payment_method" value="Flutterwave" />';
-  $('#co-payment-instructions').textContent = flwInstr;
+  pmWrap.innerHTML = '<input type="hidden" name="payment_method" value="Wave" />';
+  $('#co-payment-instructions').textContent = dexInstr;
   const wavePhoneEl = $('#co-wave-phone');
   const contactPhoneEl = $('#co-phone');
   if (wavePhoneEl && contactPhoneEl && !wavePhoneEl.dataset.bound) {
@@ -1086,7 +1086,7 @@ function initFormsAndOverlays() {
       state.cart = [];
       saveCart();
 
-      // Redirection directe vers Flutterwave Checkout
+      // Redirection directe vers la session de paiement Wave (DexPay)
       if (data.payment_url) {
         showToast('Redirection vers Wave…');
         window.location.href = data.payment_url;
@@ -1159,19 +1159,19 @@ async function loadStorefront(rebuildStage = true) {
   if (rebuildStage) buildStageDom();
 }
 
-async function handleFlutterwaveReturn() {
+async function handleDexpayReturn() {
   const params = new URLSearchParams(window.location.search);
   const statusParam = (params.get('status') || '').trim().toLowerCase();
   const orderNum = (params.get('order') || '').trim();
-  const txRef = (params.get('tx_ref') || '').trim();
-  const transactionId = (params.get('transaction_id') || '').trim();
+  const ref = (params.get('ref') || params.get('reference') || params.get('tx_ref') || '').trim();
+  const sessionId = (params.get('session_id') || params.get('transaction_id') || '').trim();
   const isReturnRoute = window.location.pathname.startsWith('/payment/return');
 
-  if (!isReturnRoute && !statusParam && !txRef && !transactionId) return;
+  if (!isReturnRoute && !statusParam && !ref && !sessionId) return;
 
   window.history.replaceState({}, '', '/');
 
-  if (!orderNum && !txRef && !transactionId) {
+  if (!orderNum && !ref && !sessionId) {
     showToast('Retour Wave détecté sans référence de transaction.');
     return;
   }
@@ -1179,11 +1179,11 @@ async function handleFlutterwaveReturn() {
   try {
     const qs = new URLSearchParams();
     if (orderNum) qs.set('order', orderNum);
-    if (txRef) qs.set('tx_ref', txRef);
-    if (transactionId) qs.set('transaction_id', transactionId);
+    if (ref) qs.set('ref', ref);
+    if (sessionId) qs.set('session_id', sessionId);
     if (statusParam) qs.set('status', statusParam);
 
-    const res = await fetch(`/api/payments/flutterwave/verify?${qs.toString()}`);
+    const res = await fetch(`/api/payments/dexpay/verify?${qs.toString()}`);
     const data = await res.json();
     if (!res.ok) {
       showToast(data.error || 'Impossible de vérifier le paiement.');
@@ -1226,18 +1226,19 @@ async function handleFlutterwaveReturn() {
         'Votre paiement Wave est en cours de validation. Dès confirmation du réseau, votre commande sera validée.';
     }
 
-    if (!data.paid && data.can_retry && data.tx_ref) {
+    const activeRef = data.reference || data.tx_ref;
+    if (!data.paid && data.can_retry && activeRef) {
       retryBtn.hidden = false;
       retryBtn.disabled = false;
       retryBtn.onclick = async () => {
         retryBtn.disabled = true;
         try {
-          const retryRes = await fetch('/api/payments/flutterwave/create', {
+          const retryRes = await fetch('/api/payments/dexpay/create', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               order_number: data.order_number,
-              tx_ref: data.tx_ref
+              reference: activeRef
             })
           });
           const retryData = await retryRes.json();
@@ -1267,7 +1268,7 @@ async function boot() {
   initStageInteractions();
   initFormsAndOverlays();
   await loadStorefront(true);
-  await handleFlutterwaveReturn();
+  await handleDexpayReturn();
   trackEvent('visit');
 }
 

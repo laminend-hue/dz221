@@ -49,7 +49,7 @@
     ],
     "payment_methods": [
       {
-        "id": "flutterwave",
+        "id": "dexpay_wave",
         "label": "Wave",
         "enabled": true,
         "instructions": "Paiement Wave : débit automatique sur le numéro Wave du client."

@@ -30,11 +30,11 @@ npm start
 | `UPLOADS_DIR` | `./uploads` | Dossier des images uploadées (servies avec CSP `sandbox`) |
 | `ADMIN_EMAIL` | `owele60@gmail.com` | Email du compte Owner créé au premier démarrage |
 | `ADMIN_PASSWORD` | `2212429391` | Mot de passe initial Owner (utilisé uniquement si la table `admins` est vide) |
-| `FLW_ENV` | `test` | `test` (par défaut) ou `live` pour Flutterwave Checkout |
-| `FLW_PUBLIC_KEY` | *(vide)* | Clé publique Flutterwave (`FLWPUBK_TEST-...` en test) |
-| `FLW_SECRET_KEY` | *(vide)* | Clé secrète Flutterwave côté serveur uniquement (`FLWSECK_TEST-...` en test) |
-| `FLW_WEBHOOK_SECRET_HASH` | *(vide)* | Secret Hash webhook configuré dans Flutterwave (vérifié via `verif-hash`) |
-| `PUBLIC_BASE_URL` | `http://127.0.0.1:3000` | URL publique du site utilisée pour `redirect_url` (`/payment/return`) et le webhook `/api/payments/flutterwave/webhook` |
+| `DEXPAY_ENV` | `sandbox` | `sandbox` (test, par défaut) ou `live` (production) pour DexPay Africa |
+| `DEXPAY_API_KEY` | *(vide)* | Clé API publique DexPay (`pk_test_...` en sandbox, `pk_live_...` en live) — côté serveur |
+| `DEXPAY_API_SECRET` | *(vide)* | Clé API secrète DexPay (`sk_test_...` en sandbox, `sk_live_...` en live) — côté serveur uniquement |
+| `DEXPAY_WEBHOOK_SECRET` | *(optionnel)* | Secret HMAC-SHA256 pour `x-webhook-signature` (utilise `DEXPAY_API_SECRET` si vide) |
+| `PUBLIC_BASE_URL` | `http://127.0.0.1:3000` | URL publique du site utilisée pour `/payment/return` et le webhook `/api/payments/dexpay/webhook` |
 
 ## 3. Déploiement Docker (non-root + volume `/data` + HEALTHCHECK)
 

@@ -557,15 +557,17 @@ async function openOrderModal(orderId) {
         <p style="margin:6px 0"><strong>${esc(order.customer_name)}</strong><br/>${esc(order.customer_email)}<br/>${esc(order.customer_phone)}</p>
       </div>
       <div>
-        <span class="mono-label" style="color:var(--muted)">MONTANTS &amp; PAIEMENT WAVE</span>
+        <span class="mono-label" style="color:var(--muted)">MONTANTS &amp; PAIEMENT WAVE (DEXPAY)</span>
         <p style="margin:6px 0">
           Sous-total : ${fmtPrice(order.subtotal)}<br/>
           Livraison : ${fmtPrice(order.shipping)}<br/>
           <strong>Total : ${fmtPrice(order.total)}</strong><br/>
           <span class="mono-label" style="color:var(--muted)">Statut paiement :</span>
           <strong>${esc(order.payment_status)}</strong>
-          ${order.payment_token ? `<br/><span class="mono-label" style="color:var(--muted)">Réf. tx_ref : ${esc(order.payment_token)}</span>` : ''}
+          ${order.payment_token ? `<br/><span class="mono-label" style="color:var(--muted)">Réf. DexPay : ${esc(order.payment_token)}</span>` : ''}
           ${order.payment_tx_id ? `<br/><span class="mono-label" style="color:var(--muted)">Transaction ID : #${esc(order.payment_tx_id)}</span>` : ''}
+          ${order.payout_status ? `<br/><span class="mono-label" style="color:var(--muted)">Versement Wave : ${esc(order.payout_status)}${order.payout_ref ? ` (${esc(order.payout_ref)})` : ''}</span>` : ''}
+          ${order.payout_error ? `<br/><span style="color:#b42318;font-size:11px">${esc(order.payout_error)}</span>` : ''}
           ${order.payment_last_error ? `<br/><span style="color:#b42318;font-size:11px">${esc(order.payment_last_error)}</span>` : ''}
         </p>
       </div>
@@ -1177,19 +1179,19 @@ async function renderEmailsTab() {
    ONGLET 7 : PARAMÈTRES GLOBAUX
    ========================================================= */
 async function renderSettingsTab() {
-  const { settings, flutterwave } = await api('/api/admin/settings');
+  const { settings, dexpay } = await api('/api/admin/settings');
   app.settings = settings;
-  const flwEnvLabel = String(flutterwave?.env || 'test').toUpperCase();
-  const flwBadgeClass = flutterwave?.key_mismatch
+  const dexEnvLabel = String(dexpay?.env || 'sandbox').toUpperCase();
+  const dexBadgeClass = dexpay?.key_mismatch
     ? 'st-cancelled'
-    : flutterwave?.configured
+    : dexpay?.configured
       ? 'st-delivered'
       : 'st-pending';
-  const flwBadgeText = flutterwave?.key_mismatch
-    ? `Incohérence de mode (${flwEnvLabel})`
-    : flutterwave?.configured
-      ? `Actif · Mode ${flwEnvLabel}`
-      : `Mode ${flwEnvLabel} · En attente d’activation`;
+  const dexBadgeText = dexpay?.key_mismatch
+    ? `Incohérence de mode (${dexEnvLabel})`
+    : dexpay?.configured
+      ? `Actif · Mode ${dexEnvLabel}`
+      : `Mode ${dexEnvLabel} · En attente d’activation`;
 
   $('#admin-view').innerHTML = `
     <form id="settings-form">
@@ -1214,25 +1216,25 @@ async function renderSettingsTab() {
 
       <div class="card">
         <div class="card-head">
-          <h2>Paiement en ligne · Wave</h2>
-          <span class="status-pill ${flwBadgeClass}">${esc(flwBadgeText)}</span>
+          <h2>Paiement en ligne · Wave (DexPay Africa)</h2>
+          <span class="status-pill ${dexBadgeClass}">${esc(dexBadgeText)}</span>
         </div>
         <div class="form-grid-3">
           <div class="field">
             <label class="mono-label">ENVIRONNEMENT ACTIF</label>
-            <input value="Mode ${esc(flwEnvLabel)}" readonly />
+            <input value="Mode ${esc(dexEnvLabel)}" readonly />
           </div>
           <div class="field">
             <label class="mono-label">URL DE RETOUR CLIENT</label>
             <input value="${esc(window.location.origin)}/payment/return" readonly />
           </div>
           <div class="field">
-            <label class="mono-label">URL WEBHOOK SERVEUR</label>
-            <input value="${esc(window.location.origin)}/api/payments/flutterwave/webhook" readonly />
+            <label class="mono-label">URL WEBHOOK DEXPAY</label>
+            <input value="${esc(window.location.origin)}/api/payments/dexpay/webhook" readonly />
           </div>
         </div>
         <p style="margin:12px 0 0;font-size:12px;color:var(--muted)">
-          La configuration et les identifiants de paiement sont chargés exclusivement depuis l’environnement serveur.
+          La configuration et les identifiants DexPay sont chargés exclusivement depuis l’environnement serveur.
         </p>
       </div>
 
@@ -1243,7 +1245,7 @@ async function renderSettingsTab() {
           <div class="field"><label class="mono-label">NOM DU TITULAIRE</label><input name="owner_wave_name" value="${esc(settings.owner_wave_name || '')}" placeholder="Nom sur le compte Wave" /></div>
           <div class="field" style="justify-content:flex-end"><label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" name="auto_payout" ${settings.auto_payout ? 'checked' : ''} /> Envoyer l'argent sur mon Wave dès qu'une commande est payée</label></div>
         </div>
-        <p style="margin:12px 0 0;font-size:12px;color:var(--muted)">Le client est débité sur son Wave, puis le montant de la commande est viré automatiquement vers ce numéro (solde XOF Flutterwave requis).</p>
+        <p style="margin:12px 0 0;font-size:12px;color:var(--muted)">Le client est débité sur son Wave, puis le montant de la commande est viré automatiquement vers ce numéro via DexPay Payouts (solde XOF DexPay requis).</p>
       </div>
 
       <div class="card">
@@ -1295,7 +1297,7 @@ async function renderSettingsTab() {
         auto_payout: fd.get('auto_payout') === 'on',
         payment_methods: [
           {
-            id: 'flutterwave',
+            id: 'dexpay_wave',
             label: 'Wave',
             enabled: true,
             instructions:

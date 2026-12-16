@@ -15,7 +15,7 @@ import {
   UPLOADS_DIR
 } from './config.mjs';
 import {
-  applyFlutterwavePaymentResult,
+  applyDexpayPaymentResult,
   claimOrderPayout,
   finalizeOrderPayout,
   createOrderAtomic,
@@ -37,15 +37,15 @@ import {
   updateProduct
 } from './db.mjs';
 import {
-  buildFlutterwaveTxRef,
-  createFlutterwaveCheckout,
-  createFlutterwaveTransfer,
-  extractOrderNumberFromTxRef,
-  getFlutterwaveConfig,
-  normalizeFlutterwaveStatus,
-  verifyFlutterwaveTransaction,
-  verifyFlutterwaveWebhookSignature
-} from './flutterwave.mjs';
+  buildDexpayReference,
+  createDexpayCheckout,
+  createDexpayPayout,
+  extractOrderNumberFromRef,
+  getDexpayConfig,
+  normalizeDexpayStatus,
+  verifyDexpaySession,
+  verifyDexpayWebhookSignature
+} from './dexpay.mjs';
 import {
   applySecurityHeaders,
   buildSessionCookie,
@@ -214,16 +214,16 @@ function serveStaticFile(req, res, rootDir, relPath, { isUpload = false } = {}) 
   fs.createReadStream(fullPath).pipe(res);
 }
 
-function resolvePublicBaseUrl(req, flwCfg) {
-  if (flwCfg?.publicBaseUrl) return flwCfg.publicBaseUrl;
+function resolvePublicBaseUrl(req, dexCfg) {
+  if (dexCfg?.publicBaseUrl) return dexCfg.publicBaseUrl;
   const proto = String(req?.headers?.['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http';
   const host = String(req?.headers?.host || '127.0.0.1:3000').trim();
   return `${proto}://${host}`;
 }
 
-export function createAppServer({ dbPath, flwConfig } = {}) {
+export function createAppServer({ dbPath, dexpayConfig } = {}) {
   const db = getDb(dbPath);
-  const flwOverrides = flwConfig || {};
+  const dexOverrides = dexpayConfig || {};
 
   async function triggerOwnerPayout(orderId) {
     try {
@@ -232,18 +232,16 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
       const claimed = claimOrderPayout(db, orderId);
       if (!claimed) return;
       try {
-        const reference = `PAYOUT-${claimed.number}-${Date.now()}`;
-        const tr = await createFlutterwaveTransfer(
+        const payout = await createDexpayPayout(
           {
             amount: claimed.total,
             phone: st.owner_wave_phone,
             name: st.owner_wave_name || st.brand_name || 'DRIP ZONE 221',
-            reference,
-            narration: `Commande ${claimed.number}`
+            orderNumber: claimed.number
           },
-          flwOverrides
+          dexOverrides
         );
-        finalizeOrderPayout(db, claimed.id, { ok: true, ref: tr.id || reference });
+        finalizeOrderPayout(db, claimed.id, { ok: true, ref: payout.reference || payout.id });
       } catch (err) {
         finalizeOrderPayout(db, claimed.id, { ok: false, error: err.message });
       }
@@ -305,14 +303,19 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
         // Ne jamais exposer d'informations techniques privées côté boutique publique
         const publicSettings = { ...settings };
         for (const k of Object.keys(publicSettings)) {
-          if (k.startsWith('smtp_') || k.startsWith('owner_') || k === 'auto_payout' || k.startsWith('flw_') || k.startsWith('flutterwave_')) {
+          if (
+            k.startsWith('smtp_') ||
+            k.startsWith('owner_') ||
+            k === 'auto_payout' ||
+            k.startsWith('dexpay_')
+          ) {
             delete publicSettings[k];
           }
         }
-        const flwCfg = getFlutterwaveConfig(flwOverrides);
-        publicSettings.flutterwave_configured = flwCfg.configured;
-        publicSettings.flutterwave_mode = flwCfg.env;
-        publicSettings.flutterwave_key_mismatch = flwCfg.keyMismatch;
+        const dexCfg = getDexpayConfig(dexOverrides);
+        publicSettings.dexpay_configured = dexCfg.configured;
+        publicSettings.dexpay_mode = dexCfg.env;
+        publicSettings.dexpay_key_mismatch = dexCfg.keyMismatch;
         return sendJson(res, 200, {
           settings: publicSettings,
           categories: ['Tout', 'Vêtements', 'Sneakers', 'Accessoires'],
@@ -340,26 +343,30 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
         if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
         const body = await readJsonBody(req);
         const idemKey = sanitizeText(req.headers['idempotency-key'] || body.idempotency_key || '', 120);
-        const rawPm = sanitizeText(body.payment_method || 'Flutterwave', 100);
-        if (rawPm !== 'Flutterwave' && rawPm !== 'Flutterwave (Wave · Mobile Money · Cartes)') {
+        const rawPm = sanitizeText(body.payment_method || 'Wave', 100);
+        if (rawPm !== 'Wave' && rawPm !== 'DexPay' && rawPm !== 'Wave (DexPay)') {
           return sendJson(res, 400, {
-            error: 'Seul le paiement en ligne via Flutterwave est accepté.'
+            error: 'Seul le paiement en ligne Wave (DexPay) est accepté.'
           });
         }
-        const flwCfg = getFlutterwaveConfig(flwOverrides);
-        if (!flwCfg.configured) {
+        const dexCfg = getDexpayConfig(dexOverrides);
+        if (!dexCfg.configured) {
           return sendJson(res, 400, {
-            error: 'Le paiement en ligne Flutterwave est momentanément indisponible.'
+            error: 'Le paiement Wave est momentanément indisponible.'
           });
         }
         try {
           const result = createOrderAtomic(db, body, idemKey || null);
           if (!result.replayed) {
             try {
-              const txRef = buildFlutterwaveTxRef(result.order.number);
-              const baseUrl = resolvePublicBaseUrl(req, flwCfg);
-              const redirectUrl = `${baseUrl}/payment/return?order=${encodeURIComponent(result.order.number)}`;
-              const checkout = await createFlutterwaveCheckout(
+              const reference = buildDexpayReference(result.order.number);
+              const baseUrl = resolvePublicBaseUrl(req, dexCfg);
+              const encOrder = encodeURIComponent(result.order.number);
+              const encRef = encodeURIComponent(reference);
+              const successUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=completed`;
+              const failureUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=failed`;
+              const webhookUrl = `${baseUrl}/api/payments/dexpay/webhook`;
+              const checkout = await createDexpayCheckout(
                 {
                   order: result.order,
                   customer: {
@@ -367,20 +374,23 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
                     phone: sanitizeText(body.wave_phone || body.customer_phone || '', 30),
                     name: body.customer_name
                   },
-                  redirectUrl,
-                  txRef
+                  successUrl,
+                  failureUrl,
+                  webhookUrl,
+                  reference
                 },
-                flwOverrides
+                dexOverrides
               );
-              setOrderPaymentToken(db, result.order.id, 'flutterwave', checkout.txRef);
+              setOrderPaymentToken(db, result.order.id, 'dexpay', checkout.reference);
               result.payment_url = checkout.paymentUrl;
-              result.tx_ref = checkout.txRef;
+              result.reference = checkout.reference;
+              result.tx_ref = checkout.reference;
               result.payment_mode = checkout.env;
-            } catch (flwErr) {
-              // Annule proprement la commande et restitue le stock si Flutterwave rejette la création
+            } catch (dexErr) {
+              // Annule proprement la commande et restitue le stock si DexPay rejette la création
               try { deleteOrderAdmin(db, result.order.id); } catch { /* ignore */ }
               return sendJson(res, 502, {
-                error: flwErr?.message || 'Impossible d’initialiser le paiement Flutterwave.'
+                error: dexErr?.message || 'Impossible d’initialiser le paiement Wave.'
               });
             }
           }
@@ -390,20 +400,20 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
         }
       }
 
-      // --- CRÉATION / REPRISE DE TRANSACTION FLUTTERWAVE ---
-      if (pathname === '/api/payments/flutterwave/create' && method === 'POST') {
-        const rl = publicMutationLimiter.check(`flw-create:${getClientIp(req)}`);
+      // --- CRÉATION / REPRISE DE SESSION DE PAIEMENT DEXPAY ---
+      if (pathname === '/api/payments/dexpay/create' && method === 'POST') {
+        const rl = publicMutationLimiter.check(`dex-create:${getClientIp(req)}`);
         if (!rl.allowed) return sendJson(res, 429, { error: 'Trop de requêtes. Veuillez patienter.' });
         const csrf = verifyCsrf(req, null, { requireJson: true });
         if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
         const body = await readJsonBody(req);
         const orderNumber = sanitizeText(body.order_number || '', 60).toUpperCase();
-        const txRef = sanitizeText(body.tx_ref || '', 140);
-        const order = findOrderByPaymentRef(db, { txRef, orderNumber });
+        const ref = sanitizeText(body.reference || body.tx_ref || '', 140);
+        const order = findOrderByPaymentRef(db, { txRef: ref, orderNumber });
         if (
           !order ||
-          !txRef ||
-          (txRef !== order.payment_token && extractOrderNumberFromTxRef(txRef) !== order.number)
+          !ref ||
+          (ref !== order.payment_token && extractOrderNumberFromRef(ref) !== order.number)
         ) {
           return sendJson(res, 404, { error: 'Transaction ou commande introuvable.' });
         }
@@ -413,38 +423,45 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
         if (RESTOCK_STATUSES.has(order.status)) {
           return sendJson(res, 409, { error: 'Cette commande est annulée ou remboursée.' });
         }
-        const flwCfg = getFlutterwaveConfig(flwOverrides);
-        if (!flwCfg.configured) {
-          return sendJson(res, 400, { error: 'Le paiement en ligne Flutterwave est momentanément indisponible.' });
+        const dexCfg = getDexpayConfig(dexOverrides);
+        if (!dexCfg.configured) {
+          return sendJson(res, 400, { error: 'Le paiement Wave est momentanément indisponible.' });
         }
         const cust = db.prepare('SELECT name, email, phone FROM customers WHERE id = ?').get(order.customer_id) || {};
         try {
-          const newTxRef = buildFlutterwaveTxRef(order.number);
-          const baseUrl = resolvePublicBaseUrl(req, flwCfg);
-          const redirectUrl = `${baseUrl}/payment/return?order=${encodeURIComponent(order.number)}`;
-          const checkout = await createFlutterwaveCheckout(
+          const newRef = buildDexpayReference(order.number);
+          const baseUrl = resolvePublicBaseUrl(req, dexCfg);
+          const encOrder = encodeURIComponent(order.number);
+          const encRef = encodeURIComponent(newRef);
+          const successUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=completed`;
+          const failureUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=failed`;
+          const webhookUrl = `${baseUrl}/api/payments/dexpay/webhook`;
+          const checkout = await createDexpayCheckout(
             {
               order,
               customer: cust,
-              redirectUrl,
-              txRef: newTxRef
+              successUrl,
+              failureUrl,
+              webhookUrl,
+              reference: newRef
             },
-            flwOverrides
+            dexOverrides
           );
-          setOrderPaymentToken(db, order.id, 'flutterwave', checkout.txRef);
+          setOrderPaymentToken(db, order.id, 'dexpay', checkout.reference);
           db.prepare(
             'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
           ).run(
             order.id,
-            'Nouvelle tentative de paiement Flutterwave',
+            'Nouvelle tentative de paiement Wave (DexPay)',
             order.status,
             order.status,
-            `Nouvelle référence ${checkout.txRef}`,
+            `Nouvelle référence ${checkout.reference}`,
             'client'
           );
           return sendJson(res, 200, {
             payment_url: checkout.paymentUrl,
-            tx_ref: checkout.txRef,
+            reference: checkout.reference,
+            tx_ref: checkout.reference,
             order_number: order.number,
             total: order.total,
             currency: 'XOF',
@@ -452,17 +469,25 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
           });
         } catch (err) {
           return sendJson(res, 502, {
-            error: err?.message || 'Impossible de relancer le paiement Flutterwave.'
+            error: err?.message || 'Impossible de relancer le paiement Wave.'
           });
         }
       }
 
-      // --- WEBHOOK FLUTTERWAVE (AUTHENTIFIÉ PAR VERIF-HASH + RE-VÉRIFICATION SERVEUR) ---
-      if (pathname === '/api/payments/flutterwave/webhook' && method === 'POST') {
+      // --- WEBHOOK DEXPAY (HMAC-SHA256 x-webhook-signature + RE-VÉRIFICATION SERVEUR) ---
+      if (pathname === '/api/payments/dexpay/webhook' && method === 'POST') {
         const rawBuf = await readBodyBuffer(req, MAX_JSON_BYTES);
-        const verifHash = req.headers['verif-hash'] || '';
-        if (!verifyFlutterwaveWebhookSignature(verifHash, flwOverrides)) {
-          return sendJson(res, 401, { error: 'Signature webhook Flutterwave invalide.' });
+        const sigHeader = String(
+          req.headers['x-webhook-signature'] || req.headers['x-dexpay-signature'] || ''
+        ).trim();
+        const dexCfg = getDexpayConfig(dexOverrides);
+
+        if (sigHeader) {
+          if (!verifyDexpayWebhookSignature(rawBuf, sigHeader, dexOverrides)) {
+            return sendJson(res, 401, { error: 'Signature webhook DexPay invalide.' });
+          }
+        } else if (dexCfg.env !== 'sandbox') {
+          return sendJson(res, 401, { error: 'Signature webhook DexPay manquante.' });
         }
 
         let payload;
@@ -472,39 +497,69 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
           return sendJson(res, 400, { error: 'Payload webhook JSON invalide.' });
         }
 
+        const eventName = String(payload?.event || payload?.type || '').trim().toLowerCase();
         const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
-        const txId = data?.id !== undefined && data?.id !== null ? String(data.id).trim() : '';
-        const txRef = sanitizeText(data?.tx_ref || payload?.txRef || '', 140);
+
+        // Suivi optionnel des webhooks payout (payout.completed / payout.failed)
+        if (eventName.startsWith('payout.')) {
+          const pRef = sanitizeText(data?.reference || payload?.payout_id || data?.id || '', 120);
+          if (pRef) {
+            const ordPayout = db.prepare('SELECT id FROM orders WHERE payout_ref = ?').get(pRef);
+            if (ordPayout) {
+              if (eventName === 'payout.completed') {
+                finalizeOrderPayout(db, ordPayout.id, { ok: true, ref: pRef });
+              } else if (eventName === 'payout.failed') {
+                finalizeOrderPayout(db, ordPayout.id, {
+                  ok: false,
+                  ref: pRef,
+                  error: data?.failure_reason || 'Échec payout DexPay'
+                });
+              }
+            }
+          }
+          return sendJson(res, 200, { received: true });
+        }
+
+        const sessionId = sanitizeText(
+          data?.session_id || payload?.session_id || data?.id || '',
+          80
+        );
+        const txId = sanitizeText(
+          data?.transaction_id || payload?.transaction_id || sessionId,
+          80
+        );
+        const ref = sanitizeText(data?.reference || payload?.reference || '', 140);
         const orderNumber = sanitizeText(
-          data?.meta?.order_number || extractOrderNumberFromTxRef(txRef),
+          data?.metadata?.order_number ||
+            payload?.metadata?.order_number ||
+            extractOrderNumberFromRef(ref),
           60
         ).toUpperCase();
 
-        if (!txId && !txRef) {
-          return sendJson(res, 400, { error: 'Identifiant de transaction manquant.' });
+        if (!ref && !sessionId && !orderNumber) {
+          return sendJson(res, 400, { error: 'Référence de session manquante.' });
         }
 
-        const order = findOrderByPaymentRef(db, { txRef, orderNumber });
+        const order = findOrderByPaymentRef(db, { txRef: ref, orderNumber });
         if (!order) {
-          return sendJson(res, 200, { ok: true, ignored: true, reason: 'order_not_found' });
+          return sendJson(res, 200, { received: true, ignored: true, reason: 'order_not_found' });
         }
 
         try {
-          const verified = await verifyFlutterwaveTransaction(
-            { transactionId: txId, txRef: txRef || order.payment_token },
-            flwOverrides
+          const verified = await verifyDexpaySession(
+            { reference: ref || order.payment_token, sessionId },
+            dexOverrides
           );
           if (verified.ok) {
-            const applied = applyFlutterwavePaymentResult(db, {
-              txRef: verified.txRef || txRef,
+            const applied = applyDexpayPaymentResult(db, {
+              reference: verified.reference || ref,
               orderNumber: order.number,
               transactionId: verified.transactionId || txId,
-              flwRef: verified.flwRef,
+              operator: verified.operator,
               status: verified.status,
               amount: verified.amount,
               currency: verified.currency,
-              paymentType: verified.paymentType,
-              source: 'flutterwave-webhook'
+              source: 'dexpay-webhook'
             });
             if (applied?.outcome === 'successful' && !applied.alreadyPaid && applied.order) {
               await triggerOwnerPayout(applied.order.id);
@@ -512,6 +567,7 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
             if (applied?.amountMismatch) {
               return sendJson(res, 200, {
                 ok: false,
+                received: true,
                 paid: false,
                 outcome: 'failed',
                 reason: 'AMOUNT_OR_CURRENCY_MISMATCH'
@@ -519,44 +575,56 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
             }
             return sendJson(res, 200, {
               ok: true,
+              received: true,
               paid: applied?.order?.payment_status === 'Payée',
               outcome: applied?.outcome || verified.status
             });
           }
 
-          const rawHint = data?.status ? normalizeFlutterwaveStatus(data.status) : 'pending';
+          // Uniquement si le webhook était cryptographiquement signé, enregistrer un échec/annulation
+          const rawHint = sigHeader ? normalizeDexpayStatus(eventName || data?.status) : 'pending';
           if (rawHint === 'failed' || rawHint === 'cancelled') {
-            const applied = applyFlutterwavePaymentResult(db, {
-              txRef: txRef || order.payment_token,
+            const applied = applyDexpayPaymentResult(db, {
+              reference: ref || order.payment_token,
               orderNumber: order.number,
               transactionId: txId,
               status: rawHint,
-              source: 'flutterwave-webhook'
+              source: 'dexpay-webhook'
             });
             return sendJson(res, 200, {
               ok: true,
+              received: true,
               paid: false,
               outcome: applied?.outcome || rawHint
             });
           }
 
-          return sendJson(res, 200, { ok: true, paid: false, outcome: 'pending' });
+          return sendJson(res, 200, { ok: true, received: true, paid: false, outcome: 'pending' });
         } catch (err) {
           return sendJson(res, 502, {
-            error: err?.message || 'Erreur lors de la vérification serveur Flutterwave.'
+            error: err?.message || 'Erreur lors de la vérification serveur DexPay.'
           });
         }
       }
 
-      // --- VÉRIFICATION RETOUR CLIENT FLUTTERWAVE ---
-      if (pathname === '/api/payments/flutterwave/verify' && method === 'GET') {
+      // --- VÉRIFICATION RETOUR CLIENT DEXPAY ---
+      if (pathname === '/api/payments/dexpay/verify' && method === 'GET') {
         const orderNumber = sanitizeText(url.searchParams.get('order') || '', 60).toUpperCase();
-        const txRef = sanitizeText(url.searchParams.get('tx_ref') || '', 140);
-        const transactionId = sanitizeText(url.searchParams.get('transaction_id') || '', 64);
+        const ref = sanitizeText(
+          url.searchParams.get('ref') ||
+            url.searchParams.get('reference') ||
+            url.searchParams.get('tx_ref') ||
+            '',
+          140
+        );
+        const sessionId = sanitizeText(
+          url.searchParams.get('session_id') || url.searchParams.get('transaction_id') || '',
+          80
+        );
         const rawHint = sanitizeText(url.searchParams.get('status') || '', 40).toLowerCase();
-        const clientHint = rawHint ? normalizeFlutterwaveStatus(rawHint) : '';
+        const clientHint = rawHint ? normalizeDexpayStatus(rawHint) : '';
 
-        const row = findOrderByPaymentRef(db, { txRef, orderNumber });
+        const row = findOrderByPaymentRef(db, { txRef: ref, orderNumber });
         if (!row) return sendJson(res, 404, { error: 'Commande introuvable.' });
 
         const canRetryRow = (r) => r.payment_status !== 'Payée' && !RESTOCK_STATUSES.has(r.status);
@@ -569,35 +637,40 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
             status: row.status,
             payment_status: row.payment_status,
             total: row.total,
+            reference: row.payment_token,
             tx_ref: row.payment_token,
             can_retry: false
           });
         }
 
-        if (transactionId || txRef || row.payment_token) {
+        if (sessionId || ref || row.payment_token) {
           try {
-            const check = await verifyFlutterwaveTransaction(
-              { transactionId, txRef: txRef || row.payment_token },
-              flwOverrides
+            const check = await verifyDexpaySession(
+              { reference: ref || row.payment_token, sessionId },
+              dexOverrides
             );
             if (check.ok) {
-              const applied = applyFlutterwavePaymentResult(db, {
-                txRef: check.txRef || txRef,
+              // Si la session DexPay est encore INITIATED/PENDING mais que le client revient via failure_url / cancel
+              const effectiveStatus =
+                check.status === 'pending' && (clientHint === 'cancelled' || clientHint === 'failed')
+                  ? clientHint
+                  : check.status;
+              const applied = applyDexpayPaymentResult(db, {
+                reference: check.reference || ref,
                 orderNumber: row.number,
-                transactionId: check.transactionId || transactionId,
-                flwRef: check.flwRef,
-                status: check.status,
+                transactionId: check.transactionId || sessionId,
+                operator: check.operator,
+                status: effectiveStatus,
                 amount: check.amount,
                 currency: check.currency,
-                paymentType: check.paymentType,
-                source: 'flutterwave-return'
+                source: 'dexpay-return'
               });
               if (applied?.outcome === 'successful' && !applied.alreadyPaid && applied.order) {
                 await triggerOwnerPayout(applied.order.id);
               }
               const ord = applied?.order || row;
               return sendJson(res, 200, {
-                outcome: applied?.outcome || check.status,
+                outcome: applied?.outcome || effectiveStatus,
                 paid: ord.payment_status === 'Payée',
                 amount_mismatch: Boolean(applied?.amountMismatch),
                 error: applied?.error || '',
@@ -605,6 +678,7 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
                 status: ord.status,
                 payment_status: ord.payment_status,
                 total: ord.total,
+                reference: ord.payment_token,
                 tx_ref: ord.payment_token,
                 can_retry: canRetryRow(ord)
               });
@@ -615,12 +689,12 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
         }
 
         if (clientHint === 'cancelled' || clientHint === 'failed') {
-          const applied = applyFlutterwavePaymentResult(db, {
-            txRef: txRef || row.payment_token,
+          const applied = applyDexpayPaymentResult(db, {
+            reference: ref || row.payment_token,
             orderNumber: row.number,
-            transactionId,
+            transactionId: sessionId,
             status: clientHint,
-            source: 'flutterwave-return'
+            source: 'dexpay-return'
           });
           const ord = applied?.order || row;
           return sendJson(res, 200, {
@@ -630,6 +704,7 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
             status: ord.status,
             payment_status: ord.payment_status,
             total: ord.total,
+            reference: ord.payment_token,
             tx_ref: ord.payment_token,
             can_retry: canRetryRow(ord)
           });
@@ -648,6 +723,7 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
           status: row.status,
           payment_status: row.payment_status,
           total: row.total,
+          reference: row.payment_token,
           tx_ref: row.payment_token,
           can_retry: canRetryRow(row)
         });
@@ -1043,17 +1119,17 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
         if (pathname === '/api/admin/settings' && method === 'GET') {
           const cleanSettings = { ...getSettings(db) };
           for (const k of Object.keys(cleanSettings)) {
-            if (k.startsWith('flw_') || k.startsWith('flutterwave_')) {
+            if (k.startsWith('dexpay_')) {
               delete cleanSettings[k];
             }
           }
-          const flwCfg = getFlutterwaveConfig(flwOverrides);
+          const dexCfg = getDexpayConfig(dexOverrides);
           return sendJson(res, 200, {
             settings: cleanSettings,
-            flutterwave: {
-              env: flwCfg.env,
-              configured: flwCfg.configured,
-              key_mismatch: flwCfg.keyMismatch
+            dexpay: {
+              env: dexCfg.env,
+              configured: dexCfg.configured,
+              key_mismatch: dexCfg.keyMismatch
             }
           });
         }
@@ -1072,23 +1148,23 @@ export function createAppServer({ dbPath, flwConfig } = {}) {
           }
           const cleanPatch = {};
           for (const [k, v] of Object.entries(body || {})) {
-            if (k.startsWith('flw_') || k.startsWith('flutterwave_')) continue;
+            if (k.startsWith('dexpay_')) continue;
             cleanPatch[k] = v;
           }
           const updated = { ...saveSettings(db, cleanPatch) };
           for (const k of Object.keys(updated)) {
-            if (k.startsWith('flw_') || k.startsWith('flutterwave_')) {
+            if (k.startsWith('dexpay_')) {
               delete updated[k];
             }
           }
-          const flwCfg = getFlutterwaveConfig(flwOverrides);
+          const dexCfg = getDexpayConfig(dexOverrides);
           recordAudit(db, actor, 'Mise à jour paramètres', 'settings', 'global');
           return sendJson(res, 200, {
             settings: updated,
-            flutterwave: {
-              env: flwCfg.env,
-              configured: flwCfg.configured,
-              key_mismatch: flwCfg.keyMismatch
+            dexpay: {
+              env: dexCfg.env,
+              configured: dexCfg.configured,
+              key_mismatch: dexCfg.keyMismatch
             }
           });
         }

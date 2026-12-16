@@ -116,7 +116,7 @@ function initSchema(db) {
       address TEXT NOT NULL DEFAULT '',
       city TEXT NOT NULL DEFAULT 'Dakar',
       delivery_zone TEXT NOT NULL DEFAULT '',
-      payment_method TEXT NOT NULL DEFAULT 'Flutterwave',
+      payment_method TEXT NOT NULL DEFAULT 'Wave',
       payment_status TEXT NOT NULL DEFAULT 'En attente',
       status TEXT NOT NULL DEFAULT 'En attente',
       subtotal INTEGER NOT NULL DEFAULT 0,
@@ -659,11 +659,11 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
   const address = sanitizeText(payload.address, 300);
   const city = sanitizeText(payload.city || 'Dakar', 80);
   const deliveryZone = sanitizeText(payload.delivery_zone, 120);
-  const rawPm = sanitizeText(payload.payment_method || 'Flutterwave', 100);
-  if (rawPm !== 'Flutterwave' && rawPm !== 'Flutterwave (Wave · Mobile Money · Cartes)') {
-    throw new Error('Seul le paiement en ligne via Flutterwave est accepté.');
+  const rawPm = sanitizeText(payload.payment_method || 'Wave', 100);
+  if (rawPm !== 'Wave' && rawPm !== 'DexPay' && rawPm !== 'Wave (DexPay)') {
+    throw new Error('Seul le paiement en ligne Wave (DexPay) est accepté.');
   }
-  const paymentMethod = 'Flutterwave';
+  const paymentMethod = 'Wave';
   const note = sanitizeText(payload.note, 600);
   const items = Array.isArray(payload.items) ? payload.items : [];
 
@@ -864,31 +864,30 @@ export function findOrderByPaymentRef(db, { txRef = '', orderNumber = '' } = {})
   return target || null;
 }
 
-export function applyFlutterwavePaymentResult(
+export function applyDexpayPaymentResult(
   db,
   {
-    txRef = '',
+    reference = '',
     orderNumber = '',
     transactionId = '',
-    flwRef = '',
+    operator = 'wave',
     status = 'pending',
     amount = 0,
     currency = '',
-    paymentType = '',
-    source = 'flutterwave-verify',
+    source = 'dexpay-verify',
     reason = ''
   }
 ) {
-  const initialTarget = findOrderByPaymentRef(db, { txRef, orderNumber });
+  const initialTarget = findOrderByPaymentRef(db, { txRef: reference, orderNumber });
   if (!initialTarget) return null;
 
   const outcome = String(status || 'pending').trim().toLowerCase();
-  const cleanTxRef = String(txRef || '').trim();
+  const cleanRef = String(reference || '').trim();
   const cleanTxId = String(transactionId || '').trim();
-  const cleanFlwRef = String(flwRef || '').trim();
+  const cleanOperator = String(operator || 'wave').trim();
   const cleanCurrency = String(currency || '').trim().toUpperCase();
   const numericAmount = Number(amount || 0);
-  const cleanActor = sanitizeText(source, 80) || 'flutterwave';
+  const cleanActor = sanitizeText(source, 80) || 'dexpay';
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -912,13 +911,13 @@ export function applyFlutterwavePaymentResult(
       if (cleanCurrency !== 'XOF' || !Number.isFinite(numericAmount) || numericAmount < Number(target.total)) {
         const mismatchMsg = `Montant ou devise invalide (reçu: ${numericAmount} ${cleanCurrency || '?'}, attendu: ${target.total} XOF)`;
         db.prepare(
-          "UPDATE orders SET payment_provider = 'flutterwave', payment_last_error = ?, updated_at = datetime('now') WHERE id = ?"
+          "UPDATE orders SET payment_provider = 'dexpay', payment_last_error = ?, updated_at = datetime('now') WHERE id = ?"
         ).run(mismatchMsg.slice(0, 240), target.id);
         db.prepare(
           'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
         ).run(
           target.id,
-          'Paiement Flutterwave rejeté (contrôle serveur)',
+          'Paiement DexPay rejeté (contrôle serveur)',
           target.status,
           target.status,
           mismatchMsg,
@@ -938,7 +937,7 @@ export function applyFlutterwavePaymentResult(
       const nextStatus = target.status === 'En attente' ? 'Confirmée' : target.status;
       db.prepare(
         `UPDATE orders
-         SET payment_provider = 'flutterwave',
+         SET payment_provider = 'dexpay',
              payment_token = COALESCE(NULLIF(?, ''), payment_token),
              payment_tx_id = COALESCE(NULLIF(?, ''), payment_tx_id),
              payment_reference = COALESCE(NULLIF(?, ''), payment_reference),
@@ -947,14 +946,14 @@ export function applyFlutterwavePaymentResult(
              status = ?,
              updated_at = datetime('now')
          WHERE id = ?`
-      ).run(cleanTxRef, cleanTxId, cleanFlwRef, nextStatus, target.id);
+      ).run(cleanRef, cleanTxId, cleanRef, nextStatus, target.id);
 
-      const detailNote = `Transaction #${cleanTxId || '-'} · Réf ${cleanFlwRef || cleanTxRef || '-'} (${paymentType || 'checkout'})`;
+      const detailNote = `Transaction #${cleanTxId || '-'} · Réf ${cleanRef || '-'} (${cleanOperator})`;
       db.prepare(
         'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
       ).run(
         target.id,
-        'Paiement confirmé via Flutterwave',
+        'Paiement Wave confirmé via DexPay',
         target.status,
         nextStatus,
         detailNote,
@@ -973,27 +972,27 @@ export function applyFlutterwavePaymentResult(
       const nextPaymentStatus = outcome === 'cancelled' ? 'Annulée' : 'Échouée';
       const defaultMsg =
         outcome === 'cancelled'
-          ? 'Paiement annulé lors du passage sur Flutterwave.'
-          : 'Paiement refusé ou échoué sur Flutterwave.';
+          ? 'Paiement annulé lors du passage sur Wave / DexPay.'
+          : 'Paiement refusé ou échoué sur Wave / DexPay.';
       const errMsg = sanitizeText(reason || defaultMsg, 240);
 
       db.prepare(
         `UPDATE orders
-         SET payment_provider = 'flutterwave',
+         SET payment_provider = 'dexpay',
              payment_tx_id = COALESCE(NULLIF(?, ''), payment_tx_id),
              payment_reference = COALESCE(NULLIF(?, ''), payment_reference),
              payment_last_error = ?,
              payment_status = ?,
              updated_at = datetime('now')
          WHERE id = ?`
-      ).run(cleanTxId, cleanFlwRef, errMsg, nextPaymentStatus, target.id);
+      ).run(cleanTxId, cleanRef, errMsg, nextPaymentStatus, target.id);
 
       if (target.payment_status !== nextPaymentStatus) {
         db.prepare(
           'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
         ).run(
           target.id,
-          outcome === 'cancelled' ? 'Paiement Flutterwave annulé' : 'Paiement Flutterwave échoué',
+          outcome === 'cancelled' ? 'Paiement DexPay annulé' : 'Paiement DexPay échoué',
           target.status,
           target.status,
           errMsg,
@@ -1012,7 +1011,7 @@ export function applyFlutterwavePaymentResult(
     // Statut en attente (pending)
     db.prepare(
       `UPDATE orders
-       SET payment_provider = 'flutterwave',
+       SET payment_provider = 'dexpay',
            payment_tx_id = COALESCE(NULLIF(?, ''), payment_tx_id),
            payment_status = 'En attente',
            updated_at = datetime('now')
