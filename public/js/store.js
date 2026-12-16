@@ -963,23 +963,97 @@ function renderCheckoutOptions() {
     .map((z) => `<option value="${z.name}" data-fee="${z.fee}">${z.name} — ${formatPrice(z.fee)} (${z.delay || '24h'})</option>`)
     .join('') || `<option value="Dakar" data-fee="${state.settings.flat_shipping || 0}">Dakar — ${formatPrice(state.settings.flat_shipping || 0)}</option>`;
 
-  const pmWrap = $('#co-payment-methods');
   const dexConfigured = state.settings?.dexpay_configured !== false;
   const dexMode = String(state.settings?.dexpay_mode || 'sandbox').toUpperCase();
-  const dexInstr = dexConfigured
-    ? `Paiement Wave${dexMode === 'SANDBOX' ? ' (mode TEST)' : ''} : le montant est débité automatiquement sur le numéro Wave renseigné ci-dessus. Vous confirmez dans l'app Wave après redirection sécurisée.`
-    : 'Le paiement Wave est momentanément indisponible.';
-  pmWrap.innerHTML = '<input type="hidden" name="payment_method" value="Wave" />';
-  $('#co-payment-instructions').textContent = dexInstr;
-  const wavePhoneEl = $('#co-wave-phone');
+  const modeTag = dexMode === 'SANDBOX' ? ' (mode TEST)' : '';
+
+  const pmHidden = $('#co-payment-method-input');
+  const momoPanel = $('#pay-panel-momo');
+  const cardPanel = $('#pay-panel-card');
+  const debitPhoneEl = $('#co-debit-phone');
+  const debitPhoneLabel = $('#co-debit-phone-label');
+  const momoHintEl = $('#co-momo-hint');
+  const cardHolderEl = $('#co-card-holder');
+  const cardPhoneEl = $('#co-card-phone');
   const contactPhoneEl = $('#co-phone');
-  if (wavePhoneEl && contactPhoneEl && !wavePhoneEl.dataset.bound) {
-    wavePhoneEl.dataset.bound = '1';
-    contactPhoneEl.addEventListener('input', () => {
-      if (!wavePhoneEl.dataset.touched) wavePhoneEl.value = contactPhoneEl.value;
+  const contactNameEl = $('#co-name');
+  const submitBtn = $('#checkout-submit-btn');
+
+  const syncPaymentUi = () => {
+    const activeTab = $('.pay-channel-tab.is-active')?.dataset.payChannel || 'mobile_money';
+    const activeOp = $('.momo-op-btn.is-active')?.dataset.operator || 'Wave';
+
+    if (activeTab === 'card') {
+      pmHidden.value = 'Carte bancaire';
+      momoPanel.hidden = true;
+      cardPanel.hidden = false;
+      debitPhoneEl.required = false;
+      cardHolderEl.required = true;
+      cardPhoneEl.required = true;
+      if (!cardHolderEl.dataset.touched && contactNameEl?.value) {
+        cardHolderEl.value = contactNameEl.value.toUpperCase();
+      }
+      if (!cardPhoneEl.dataset.touched && contactPhoneEl?.value) {
+        cardPhoneEl.value = contactPhoneEl.value;
+      }
+      submitBtn.textContent = 'SAISIR MA CARTE & PAYER ↗';
+      $('#co-payment-instructions').textContent = dexConfigured
+        ? `Paiement par Carte Bancaire Visa / Mastercard${modeTag} sécurisé en 3D-Secure via DexPay.`
+        : 'Le paiement par carte est momentanément indisponible.';
+    } else {
+      pmHidden.value = activeOp;
+      momoPanel.hidden = false;
+      cardPanel.hidden = true;
+      debitPhoneEl.required = true;
+      cardHolderEl.required = false;
+      cardPhoneEl.required = false;
+      if (!debitPhoneEl.dataset.touched && contactPhoneEl?.value) {
+        debitPhoneEl.value = contactPhoneEl.value;
+      }
+      const upperOp = activeOp.toUpperCase();
+      debitPhoneLabel.textContent = `NUMÉRO ${upperOp} À DÉBITER *`;
+      momoHintEl.textContent =
+        activeOp === 'Wave'
+          ? 'Débit direct Wave lancé sur ce numéro — confirmation dans votre application Wave.'
+          : activeOp === 'Orange Money'
+            ? 'Débit direct Orange Money lancé sur ce numéro — validation par code / Max It.'
+            : 'Débit direct Free Money / Mixx lancé sur ce numéro — validation sur votre téléphone.';
+      submitBtn.textContent = `PAYER AVEC ${upperOp} ↗`;
+      $('#co-payment-instructions').textContent = dexConfigured
+        ? `Paiement Mobile Money (${activeOp})${modeTag} : le numéro renseigné ci-dessus sera débité pour régler la commande.`
+        : 'Le paiement Mobile Money est momentanément indisponible.';
+    }
+  };
+
+  if (momoPanel && !momoPanel.dataset.bound) {
+    momoPanel.dataset.bound = '1';
+    $$('.pay-channel-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        $$('.pay-channel-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+        syncPaymentUi();
+      });
     });
-    wavePhoneEl.addEventListener('input', () => { wavePhoneEl.dataset.touched = '1'; });
+    $$('.momo-op-btn').forEach((btnOp) => {
+      btnOp.addEventListener('click', () => {
+        $$('.momo-op-btn').forEach((b) => b.classList.toggle('is-active', b === btnOp));
+        syncPaymentUi();
+      });
+    });
+    contactPhoneEl?.addEventListener('input', () => {
+      if (debitPhoneEl && !debitPhoneEl.dataset.touched) debitPhoneEl.value = contactPhoneEl.value;
+      if (cardPhoneEl && !cardPhoneEl.dataset.touched) cardPhoneEl.value = contactPhoneEl.value;
+    });
+    contactNameEl?.addEventListener('input', () => {
+      if (cardHolderEl && !cardHolderEl.dataset.touched) {
+        cardHolderEl.value = contactNameEl.value.toUpperCase();
+      }
+    });
+    debitPhoneEl?.addEventListener('input', () => { debitPhoneEl.dataset.touched = '1'; });
+    cardPhoneEl?.addEventListener('input', () => { cardPhoneEl.dataset.touched = '1'; });
+    cardHolderEl?.addEventListener('input', () => { cardHolderEl.dataset.touched = '1'; });
   }
+
+  syncPaymentUi();
   zoneSelect.onchange = updateCheckoutTotals;
 }
 
@@ -1057,15 +1131,21 @@ function initFormsAndOverlays() {
     btn.disabled = true;
 
     const fd = new FormData(e.target);
+    const chosenPm = fd.get('payment_method') || 'Wave';
+    const chosenDebitPhone =
+      chosenPm === 'Carte bancaire'
+        ? ($('#co-card-phone')?.value || fd.get('customer_phone'))
+        : (fd.get('debit_phone') || fd.get('customer_phone'));
     const payload = {
       customer_name: fd.get('customer_name'),
       customer_email: fd.get('customer_email'),
       customer_phone: fd.get('customer_phone'),
-      wave_phone: fd.get('wave_phone'),
+      debit_phone: chosenDebitPhone,
+      card_holder: chosenPm === 'Carte bancaire' ? ($('#co-card-holder')?.value || fd.get('customer_name')) : '',
       delivery_zone: fd.get('delivery_zone'),
       address: fd.get('address'),
       city: state.settings.city || 'Dakar',
-      payment_method: fd.get('payment_method'),
+      payment_method: chosenPm,
       note: fd.get('note'),
       items: state.cart.map((i) => ({ variant_id: i.variant_id, quantity: i.quantity }))
     };
@@ -1086,20 +1166,41 @@ function initFormsAndOverlays() {
       state.cart = [];
       saveCart();
 
-      // Redirection directe vers la session de paiement Wave (DexPay)
+      // Cas 1 : Redirection directe vers le terminal Carte 3D-Secure ou l'application Mobile Money (Wave, etc.)
       if (data.payment_url) {
-        showToast('Redirection vers Wave…');
+        showToast(
+          chosenPm === 'Carte bancaire'
+            ? 'Ouverture du terminal Carte Bancaire 3D-Secure…'
+            : `Redirection vers ${chosenPm}…`
+        );
         window.location.href = data.payment_url;
         return;
       }
 
       await loadStorefront(false);
 
-      $('#confirm-badge').textContent = '✓';
-      $('#confirm-kicker').textContent = 'COMMANDE ENREGISTRÉE';
+      const gatewayBtn = $('#confirm-open-gateway-btn');
+      if (gatewayBtn) gatewayBtn.hidden = true;
+      $('#confirm-retry-btn').hidden = true;
       $('#confirm-number').textContent = data.order.number;
       $('#confirm-total').textContent = `TOTAL : ${formatPrice(data.order.total)}`;
-      $('#confirm-retry-btn').hidden = true;
+
+      // Cas 2 : Push USSD direct envoyé sur le téléphone Mobile Money du client (sans quitter la page)
+      if (data.direct_push && data.reference) {
+        $('#confirm-badge').textContent = '📲';
+        $('#confirm-kicker').textContent = `DÉBIT ${String(chosenPm).toUpperCase()} ENVOYÉ SUR VOTRE TÉLÉPHONE`;
+        $('#confirm-text').textContent = `Confirmez le débit sur le numéro ${chosenDebitPhone} depuis votre téléphone. La commande se validera automatiquement dès votre confirmation.`;
+        if (gatewayBtn && data.fallback_payment_url) {
+          gatewayBtn.href = data.fallback_payment_url;
+          gatewayBtn.hidden = false;
+        }
+        setCartStep(3);
+        startDirectPushPolling(data.order.number, data.reference);
+        return;
+      }
+
+      $('#confirm-badge').textContent = '✓';
+      $('#confirm-kicker').textContent = 'COMMANDE ENREGISTRÉE';
       e.target.reset();
       setCartStep(3);
     } catch (err) {
@@ -1157,6 +1258,46 @@ async function loadStorefront(rebuildStage = true) {
   applySettingsToDom(state.settings);
   reconcileCart();
   if (rebuildStage) buildStageDom();
+}
+
+let pushPollTimer = null;
+function startDirectPushPolling(orderNum, ref) {
+  if (pushPollTimer) clearInterval(pushPollTimer);
+  let attempts = 0;
+  pushPollTimer = setInterval(async () => {
+    attempts++;
+    if (attempts > 30 || $('#cart-overlay')?.hidden) {
+      clearInterval(pushPollTimer);
+      pushPollTimer = null;
+      return;
+    }
+    try {
+      const qs = new URLSearchParams({ order: orderNum, ref });
+      const res = await fetch(`/api/payments/dexpay/verify?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.paid || data.outcome === 'successful') {
+        clearInterval(pushPollTimer);
+        pushPollTimer = null;
+        $('#confirm-badge').textContent = '✓';
+        $('#confirm-kicker').textContent = 'PAIEMENT CONFIRMÉ';
+        $('#confirm-text').textContent =
+          'Votre paiement est confirmé ✓ Votre commande DRIP ZONE 221 est validée.';
+        const gwBtn = $('#confirm-open-gateway-btn');
+        if (gwBtn) gwBtn.hidden = true;
+        await loadStorefront(false);
+      } else if (data.outcome === 'failed' || data.outcome === 'cancelled') {
+        clearInterval(pushPollTimer);
+        pushPollTimer = null;
+        $('#confirm-badge').textContent = '✕';
+        $('#confirm-kicker').textContent = 'PAIEMENT NON ABOUTI';
+        $('#confirm-text').textContent =
+          'La confirmation sur votre téléphone a expiré ou a été refusée. Vous pouvez relancer le paiement.';
+      }
+    } catch {
+      // Continuer le polling silencieux
+    }
+  }, 4000);
 }
 
 async function handleDexpayReturn() {

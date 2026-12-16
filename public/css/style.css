@@ -1418,6 +1418,90 @@ img {
 }
 .payment-instructions { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
 
+.pay-channel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+.pay-channel-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .2s ease, background .2s ease, transform .2s ease;
+}
+.pay-channel-tab .pay-tab-title { font-weight: 700; font-size: 13px; }
+.pay-channel-tab .pay-tab-sub { font-size: 10px; opacity: .7; }
+.pay-channel-tab.is-active {
+  background: var(--ink);
+  color: var(--white);
+  border-color: var(--ink);
+}
+.pay-channel-tab.is-active .pay-tab-sub { color: var(--lime); opacity: 1; }
+
+.pay-panel {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, .72);
+}
+.momo-operator-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.momo-op-btn {
+  padding: 9px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  cursor: pointer;
+  transition: all .2s ease;
+}
+.momo-op-btn.is-active {
+  background: var(--lime);
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 700;
+}
+.card-terminal-box {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: #f5f5f0;
+  border: 1px dashed rgba(23, 23, 20, .25);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.card-terminal-box p { margin: 6px 0 0; color: var(--muted); }
+.card-brands-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.card-brands-row span {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--white);
+  font-size: 10px;
+}
+
 .cart-confirmation { text-align: center; padding: 20px 10px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .confirm-badge {
   width: 56px;

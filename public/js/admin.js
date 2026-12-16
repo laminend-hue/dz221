@@ -557,11 +557,15 @@ async function openOrderModal(orderId) {
         <p style="margin:6px 0"><strong>${esc(order.customer_name)}</strong><br/>${esc(order.customer_email)}<br/>${esc(order.customer_phone)}</p>
       </div>
       <div>
-        <span class="mono-label" style="color:var(--muted)">MONTANTS &amp; PAIEMENT WAVE (DEXPAY)</span>
+        <span class="mono-label" style="color:var(--muted)">MONTANTS &amp; PAIEMENT (DEXPAY)</span>
         <p style="margin:6px 0">
           Sous-total : ${fmtPrice(order.subtotal)}<br/>
           Livraison : ${fmtPrice(order.shipping)}<br/>
           <strong>Total : ${fmtPrice(order.total)}</strong><br/>
+          <span class="mono-label" style="color:var(--muted)">Canal :</span>
+          <strong>${esc(order.payment_method || 'Wave')}</strong>
+          ${order.debit_phone ? `<br/><span class="mono-label" style="color:var(--muted)">Tél. débité : ${esc(order.debit_phone)}</span>` : ''}
+          ${order.card_holder ? `<br/><span class="mono-label" style="color:var(--muted)">Titulaire carte : ${esc(order.card_holder)}</span>` : ''}<br/>
           <span class="mono-label" style="color:var(--muted)">Statut paiement :</span>
           <strong>${esc(order.payment_status)}</strong>
           ${order.payment_token ? `<br/><span class="mono-label" style="color:var(--muted)">Réf. DexPay : ${esc(order.payment_token)}</span>` : ''}
@@ -608,7 +612,7 @@ async function openOrderModal(orderId) {
         </div>
         <div class="field">
           <label class="mono-label">MODE PAIEMENT</label>
-          <input name="payment_method" value="Wave" readonly />
+          <input name="payment_method" value="${esc(order.payment_method || 'Wave')}" readonly />
         </div>
       </div>
 
@@ -1216,7 +1220,7 @@ async function renderSettingsTab() {
 
       <div class="card">
         <div class="card-head">
-          <h2>Paiement en ligne · Wave (DexPay Africa)</h2>
+          <h2>Paiement en ligne · Mobile Money &amp; Cartes (DexPay Africa)</h2>
           <span class="status-pill ${dexBadgeClass}">${esc(dexBadgeText)}</span>
         </div>
         <div class="form-grid-3">
@@ -1297,11 +1301,16 @@ async function renderSettingsTab() {
         auto_payout: fd.get('auto_payout') === 'on',
         payment_methods: [
           {
-            id: 'dexpay_wave',
-            label: 'Wave',
+            id: 'dexpay_mobile_money',
+            label: 'Mobile Money (Wave · Orange Money · Free Money)',
             enabled: true,
-            instructions:
-              'Paiement Wave : débit automatique sur le numéro Wave du client.'
+            instructions: 'Débit direct sur le numéro Mobile Money renseigné lors de la commande.'
+          },
+          {
+            id: 'dexpay_card',
+            label: 'Carte bancaire (Visa · Mastercard)',
+            enabled: true,
+            instructions: 'Paiement par carte bancaire Visa / Mastercard sécurisé en 3D-Secure via DexPay.'
           }
         ],
         terms: fd.get('terms'),

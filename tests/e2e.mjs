@@ -92,7 +92,7 @@ try {
   const idemKey = 'test-idem-key-001';
 
   await test('DexPay Checkout : création, états cancelled/pending/failed, reprise, HMAC-SHA256 webhook, contrôle montant/devise, payout Wave & Idempotency-Key', async () => {
-    for (const badPm of ['Paiement à la livraison', 'Orange Money', 'Virement bancaire']) {
+    for (const badPm of ['Paiement à la livraison', 'Virement bancaire']) {
       const rejected = await fetch(`${BASE}/api/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Origin: BASE },
@@ -108,6 +108,24 @@ try {
       });
       assert.equal(rejected.status, 400);
     }
+
+    // Garde PCI-DSS : tout envoi direct de PAN / CVV au serveur marchand doit être bloqué en 400
+    const rawCardRejected = await fetch(`${BASE}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: BASE },
+      body: JSON.stringify({
+        customer_name: 'Fatou Sall',
+        customer_email: 'fatou.sall@example.com',
+        customer_phone: '+221771234567',
+        delivery_zone: 'Almadies / Ngor / Mamelles',
+        address: 'Route des Almadies, Dakar',
+        payment_method: 'Carte bancaire',
+        card_number: '4111222233334444',
+        cvv: '123',
+        items: [{ variant_id: firstVariant.id, quantity: 1 }]
+      })
+    });
+    assert.equal(rawCardRejected.status, 400);
 
     const payload = {
       customer_name: 'Fatou Sall',
@@ -448,6 +466,51 @@ try {
 
     const audit = await (await fetch(`${BASE}/api/admin/audit`, { headers: { Cookie: sessionCookie } })).json();
     assert.ok(audit.logs.length >= 3);
+  });
+
+  await test('Commandes Mobile Money (Orange Money / numéro débité) & Carte Bancaire (titulaire + 3DS)', async () => {
+    const omRes = await fetch(`${BASE}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: BASE },
+      body: JSON.stringify({
+        customer_name: 'Cheikh Ndiaye',
+        customer_email: 'cheikh@example.com',
+        customer_phone: '+221771110000',
+        debit_phone: '+221778889900',
+        delivery_zone: 'Plateau / Centre-ville',
+        address: 'Avenue Pompidou, Dakar',
+        payment_method: 'Orange Money',
+        items: [{ variant_id: firstVariant.id, quantity: 1 }]
+      })
+    });
+    assert.equal(omRes.status, 201);
+    const omData = await omRes.json();
+    assert.equal(omData.order.payment_method, 'Orange Money');
+    assert.equal(omData.order.debit_phone, '+221778889900');
+    assert.equal(omData.payment_channel, 'mobile_money');
+    assert.ok(omData.payment_url.includes('method=orange'));
+
+    const cardRes = await fetch(`${BASE}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: BASE },
+      body: JSON.stringify({
+        customer_name: 'Awa Diop',
+        customer_email: 'awa.diop@example.com',
+        customer_phone: '+221775554433',
+        debit_phone: '+221775554433',
+        card_holder: 'AWA DIOP',
+        delivery_zone: 'Almadies / Ngor / Mamelles',
+        address: 'Ngor Virage, Dakar',
+        payment_method: 'Carte bancaire',
+        items: [{ variant_id: firstVariant.id, quantity: 1 }]
+      })
+    });
+    assert.equal(cardRes.status, 201);
+    const cardData = await cardRes.json();
+    assert.equal(cardData.order.payment_method, 'Carte bancaire');
+    assert.equal(cardData.order.card_holder, 'AWA DIOP');
+    assert.equal(cardData.payment_channel, 'card');
+    assert.ok(cardData.payment_url.includes('method=card'));
   });
 
   await test('Garde sécurité DexPay : mode SANDBOX par défaut & blocage mismatch SANDBOX/LIVE', async () => {

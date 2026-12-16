@@ -220,7 +220,7 @@ function initSchema(db) {
   if (!orderCols.includes('payment_reference')) {
     db.exec("ALTER TABLE orders ADD COLUMN payment_reference TEXT NOT NULL DEFAULT '';");
   }
-  for (const col of ['payout_status', 'payout_ref', 'payout_error']) {
+  for (const col of ['payout_status', 'payout_ref', 'payout_error', 'debit_phone', 'card_holder']) {
     if (!orderCols.includes(col)) {
       db.exec(`ALTER TABLE orders ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
     }
@@ -659,11 +659,26 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
   const address = sanitizeText(payload.address, 300);
   const city = sanitizeText(payload.city || 'Dakar', 80);
   const deliveryZone = sanitizeText(payload.delivery_zone, 120);
+  const ALLOWED_ONLINE_METHODS = new Map([
+    ['Wave', 'Wave'],
+    ['Orange Money', 'Orange Money'],
+    ['Free Money', 'Free Money'],
+    ['Carte bancaire', 'Carte bancaire'],
+    ['DexPay', 'Wave'],
+    ['Wave (DexPay)', 'Wave']
+  ]);
   const rawPm = sanitizeText(payload.payment_method || 'Wave', 100);
-  if (rawPm !== 'Wave' && rawPm !== 'DexPay' && rawPm !== 'Wave (DexPay)') {
-    throw new Error('Seul le paiement en ligne Wave (DexPay) est accepté.');
+  if (!ALLOWED_ONLINE_METHODS.has(rawPm)) {
+    throw new Error(
+      'Mode de paiement non accepté. Choisissez Mobile Money (Wave, Orange Money, Free Money) ou Carte bancaire.'
+    );
   }
-  const paymentMethod = 'Wave';
+  const paymentMethod = ALLOWED_ONLINE_METHODS.get(rawPm);
+  const debitPhone = sanitizeText(payload.debit_phone || payload.wave_phone || customerPhone, 40);
+  const cardHolder =
+    paymentMethod === 'Carte bancaire'
+      ? sanitizeText(payload.card_holder || customerName, 120)
+      : '';
   const note = sanitizeText(payload.note, 600);
   const items = Array.isArray(payload.items) ? payload.items : [];
 
@@ -672,6 +687,11 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
     throw new Error('Adresse email invalide.');
   }
   if (!customerPhone) throw new Error('Numéro de téléphone requis.');
+  if (paymentMethod === 'Carte bancaire') {
+    if (!cardHolder) throw new Error('Le nom du titulaire de la carte bancaire est requis.');
+  } else if (debitPhone.replace(/\D/g, '').length < 8) {
+    throw new Error('Veuillez saisir un numéro Mobile Money valide à débiter.');
+  }
   if (!address) throw new Error('Adresse de livraison requise.');
   if (!items.length) throw new Error('Votre panier est vide.');
 
@@ -769,9 +789,9 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
       .prepare(
         `INSERT INTO orders (
           number, customer_id, customer_name, customer_email, customer_phone,
-          address, city, delivery_zone, payment_method, payment_status, status,
-          subtotal, shipping, total, note, idempotency_key
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'En attente', 'En attente', ?, ?, ?, ?, ?)`
+          address, city, delivery_zone, payment_method, debit_phone, card_holder,
+          payment_status, status, subtotal, shipping, total, note, idempotency_key
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'En attente', 'En attente', ?, ?, ?, ?, ?)`
       )
       .run(
         number,
@@ -783,6 +803,8 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
         city,
         deliveryZone || city,
         paymentMethod,
+        debitPhone,
+        cardHolder,
         subtotal,
         shipping,
         total,
@@ -832,6 +854,8 @@ export function createOrderAtomic(db, payload, idempotencyKey) {
         total,
         currency: 'FCFA',
         payment_method: paymentMethod,
+        debit_phone: debitPhone,
+        card_holder: cardHolder,
         items: resolvedItems,
         created_at: new Date().toISOString()
       }

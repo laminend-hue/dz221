@@ -49,10 +49,16 @@
     ],
     "payment_methods": [
       {
-        "id": "dexpay_wave",
-        "label": "Wave",
+        "id": "dexpay_mobile_money",
+        "label": "Mobile Money (Wave · Orange Money · Free Money)",
         "enabled": true,
-        "instructions": "Paiement Wave : débit automatique sur le numéro Wave du client."
+        "instructions": "Débit direct sur le numéro Mobile Money renseigné lors de la commande."
+      },
+      {
+        "id": "dexpay_card",
+        "label": "Carte bancaire (Visa · Mastercard)",
+        "enabled": true,
+        "instructions": "Paiement par carte bancaire Visa / Mastercard sécurisé en 3D-Secure via DexPay."
       }
     ],
     "terms": "Chaque pièce DRIP ZONE 221 est contrôlée individuellement à notre atelier de Dakar avant expédition. Échange de taille possible sous 7 jours dans l'état d'origine avec étiquette intacte.",

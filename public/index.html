@@ -455,14 +455,60 @@
             <input id="co-address" name="address" type="text" required placeholder="Quartier, rue, repère de livraison" />
           </div>
           <div class="field">
-            <label class="mono-label">PAIEMENT</label>
-            <div id="co-payment-methods" class="payment-options"></div>
-            <p id="co-payment-instructions" class="payment-instructions"></p>
-            <div class="field" style="margin-top:12px">
-              <label for="co-wave-phone" class="mono-label">NUMÉRO WAVE À DÉBITER *</label>
-              <input id="co-wave-phone" name="wave_phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+221 77 …" />
-              <small class="mono-label" style="opacity:.6">Ce numéro sera débité automatiquement après votre confirmation dans l'app Wave.</small>
+            <label class="mono-label">MODE DE PAIEMENT *</label>
+            <input type="hidden" id="co-payment-method-input" name="payment_method" value="Wave" />
+
+            <div class="pay-channel-tabs" role="tablist" aria-label="Canal de paiement">
+              <button type="button" class="pay-channel-tab is-active" data-pay-channel="mobile_money">
+                <span class="pay-tab-title">Mobile Money</span>
+                <span class="pay-tab-sub mono-label">Wave · Orange · Free</span>
+              </button>
+              <button type="button" class="pay-channel-tab" data-pay-channel="card">
+                <span class="pay-tab-title">Carte Bancaire</span>
+                <span class="pay-tab-sub mono-label">Visa · Mastercard</span>
+              </button>
             </div>
+
+            <!-- PANNEAU 1 : DÉBIT PAR NUMÉRO MOBILE MONEY -->
+            <div id="pay-panel-momo" class="pay-panel">
+              <div class="momo-operator-grid" role="radiogroup" aria-label="Opérateur Mobile Money">
+                <button type="button" class="momo-op-btn is-active" data-operator="Wave">Wave</button>
+                <button type="button" class="momo-op-btn" data-operator="Orange Money">Orange Money</button>
+                <button type="button" class="momo-op-btn" data-operator="Free Money">Free Money</button>
+              </div>
+              <div class="field" style="margin-top:10px">
+                <label for="co-debit-phone" id="co-debit-phone-label" class="mono-label">NUMÉRO WAVE À DÉBITER *</label>
+                <input id="co-debit-phone" name="debit_phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+221 77 000 00 00" />
+                <small id="co-momo-hint" class="mono-label" style="opacity:.65">Débit lancé directement sur ce numéro après validation de la commande.</small>
+              </div>
+            </div>
+
+            <!-- PANNEAU 2 : CARTE BANCAIRE (VISA / MASTERCARD — 3D SECURE) -->
+            <div id="pay-panel-card" class="pay-panel" hidden>
+              <div class="form-row-2" style="margin-top:4px">
+                <div class="field">
+                  <label for="co-card-holder" class="mono-label">NOM SUR LA CARTE *</label>
+                  <input id="co-card-holder" name="card_holder" type="text" autocomplete="cc-name" placeholder="Ex. MOUSSA DIOP" />
+                </div>
+                <div class="field">
+                  <label for="co-card-phone" class="mono-label">TÉLÉPHONE 3D SECURE *</label>
+                  <input id="co-card-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+221 77 …" />
+                </div>
+              </div>
+              <div class="card-terminal-box">
+                <div class="card-brands-row mono-label">
+                  <span>VISA</span>
+                  <span>MASTERCARD</span>
+                  <span>CB · 3D SECURE</span>
+                </div>
+                <p>
+                  Vos coordonnées de porteur sont pré-enregistrées sur la commande. Pour la protection de vos données bancaires (norme PCI-DSS), la saisie des <strong>16 chiffres, date d’expiration et CVV</strong> s’ouvre immédiatement sur le terminal chiffré DexPay.
+                </p>
+              </div>
+            </div>
+
+            <div id="co-payment-methods" class="payment-options" hidden></div>
+            <p id="co-payment-instructions" class="payment-instructions"></p>
           </div>
           <div class="field">
             <label for="co-note" class="mono-label">INSTRUCTIONS (OPTIONNEL)</label>
@@ -490,7 +536,8 @@
         <p id="confirm-text">Merci pour votre commande chez DRIP ZONE 221. Notre conciergerie à Dakar vous contactera très rapidement.</p>
         <div id="confirm-total" class="confirm-total mono-label"></div>
         <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:8px">
-          <button type="button" id="confirm-retry-btn" class="btn-pill-lime" hidden>RÉESSAYER LE PAIEMENT WAVE ↗</button>
+          <a id="confirm-open-gateway-btn" class="btn-pill-lime" href="#" hidden>OUVRIR LE TERMINAL DE PAIEMENT ↗</a>
+          <button type="button" id="confirm-retry-btn" class="btn-pill-lime" hidden>RÉESSAYER LE PAIEMENT ↗</button>
           <button type="button" class="btn-pill-dark" data-close="cart">CONTINUER LA VISITE ↗</button>
         </div>
       </div>

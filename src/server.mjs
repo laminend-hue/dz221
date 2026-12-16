@@ -43,6 +43,7 @@ import {
   extractOrderNumberFromRef,
   getDexpayConfig,
   normalizeDexpayStatus,
+  resolveCheckoutMethodMeta,
   verifyDexpaySession,
   verifyDexpayWebhookSignature
 } from './dexpay.mjs';
@@ -342,17 +343,25 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
         const csrf = verifyCsrf(req, null, { requireJson: true });
         if (!csrf.ok) return sendJson(res, 403, { error: csrf.reason });
         const body = await readJsonBody(req);
+        if (body.card_number || body.cvv || body.cvc || body.card_expiry) {
+          return sendJson(res, 400, {
+            error:
+              'Sécurité PCI-DSS : les numéros de carte et cryptogrammes CVV ne doivent jamais transiter par le serveur marchand.'
+          });
+        }
         const idemKey = sanitizeText(req.headers['idempotency-key'] || body.idempotency_key || '', 120);
         const rawPm = sanitizeText(body.payment_method || 'Wave', 100);
-        if (rawPm !== 'Wave' && rawPm !== 'DexPay' && rawPm !== 'Wave (DexPay)') {
+        const methodMeta = resolveCheckoutMethodMeta(rawPm);
+        if (!methodMeta) {
           return sendJson(res, 400, {
-            error: 'Seul le paiement en ligne Wave (DexPay) est accepté.'
+            error:
+              'Mode de paiement non accepté. Choisissez Mobile Money (Wave, Orange Money, Free Money) ou Carte bancaire.'
           });
         }
         const dexCfg = getDexpayConfig(dexOverrides);
         if (!dexCfg.configured) {
           return sendJson(res, 400, {
-            error: 'Le paiement Wave est momentanément indisponible.'
+            error: 'Le paiement en ligne est momentanément indisponible.'
           });
         }
         try {
@@ -366,14 +375,22 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
               const successUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=completed`;
               const failureUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=failed`;
               const webhookUrl = `${baseUrl}/api/payments/dexpay/webhook`;
+              const debitPhone = sanitizeText(
+                body.debit_phone || body.wave_phone || body.customer_phone || '',
+                40
+              );
+              const cardHolder = sanitizeText(body.card_holder || body.customer_name || '', 120);
               const checkout = await createDexpayCheckout(
                 {
                   order: result.order,
                   customer: {
                     email: body.customer_email,
-                    phone: sanitizeText(body.wave_phone || body.customer_phone || '', 30),
+                    phone: debitPhone,
                     name: body.customer_name
                   },
+                  paymentMethod: result.order.payment_method,
+                  debitPhone,
+                  cardHolder,
                   successUrl,
                   failureUrl,
                   webhookUrl,
@@ -383,6 +400,9 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
               );
               setOrderPaymentToken(db, result.order.id, 'dexpay', checkout.reference);
               result.payment_url = checkout.paymentUrl;
+              result.fallback_payment_url = checkout.fallbackPaymentUrl;
+              result.direct_push = Boolean(checkout.directPush);
+              result.payment_channel = checkout.channel;
               result.reference = checkout.reference;
               result.tx_ref = checkout.reference;
               result.payment_mode = checkout.env;
@@ -390,7 +410,7 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
               // Annule proprement la commande et restitue le stock si DexPay rejette la création
               try { deleteOrderAdmin(db, result.order.id); } catch { /* ignore */ }
               return sendJson(res, 502, {
-                error: dexErr?.message || 'Impossible d’initialiser le paiement Wave.'
+                error: dexErr?.message || 'Impossible d’initialiser le paiement.'
               });
             }
           }
@@ -425,7 +445,7 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
         }
         const dexCfg = getDexpayConfig(dexOverrides);
         if (!dexCfg.configured) {
-          return sendJson(res, 400, { error: 'Le paiement Wave est momentanément indisponible.' });
+          return sendJson(res, 400, { error: 'Le paiement en ligne est momentanément indisponible.' });
         }
         const cust = db.prepare('SELECT name, email, phone FROM customers WHERE id = ?').get(order.customer_id) || {};
         try {
@@ -436,10 +456,27 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
           const successUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=completed`;
           const failureUrl = `${baseUrl}/payment/return?order=${encOrder}&ref=${encRef}&status=failed`;
           const webhookUrl = `${baseUrl}/api/payments/dexpay/webhook`;
+          const retryMethodMeta = resolveCheckoutMethodMeta(body.payment_method || order.payment_method);
+          const effectivePm = retryMethodMeta ? retryMethodMeta.label : order.payment_method || 'Wave';
+          const effectiveDebitPhone = sanitizeText(
+            body.debit_phone || order.debit_phone || cust.phone || '',
+            40
+          );
+          const effectiveCardHolder = sanitizeText(
+            body.card_holder || order.card_holder || cust.name || '',
+            120
+          );
           const checkout = await createDexpayCheckout(
             {
               order,
-              customer: cust,
+              customer: {
+                name: cust.name || order.customer_name,
+                email: cust.email || order.customer_email,
+                phone: effectiveDebitPhone
+              },
+              paymentMethod: effectivePm,
+              debitPhone: effectiveDebitPhone,
+              cardHolder: effectiveCardHolder,
               successUrl,
               failureUrl,
               webhookUrl,
@@ -452,7 +489,7 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
             'INSERT INTO order_history (order_id, action, old_status, new_status, note, actor_email) VALUES (?, ?, ?, ?, ?, ?)'
           ).run(
             order.id,
-            'Nouvelle tentative de paiement Wave (DexPay)',
+            `Nouvelle tentative de paiement (${effectivePm})`,
             order.status,
             order.status,
             `Nouvelle référence ${checkout.reference}`,
@@ -460,6 +497,9 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
           );
           return sendJson(res, 200, {
             payment_url: checkout.paymentUrl,
+            fallback_payment_url: checkout.fallbackPaymentUrl,
+            direct_push: Boolean(checkout.directPush),
+            payment_channel: checkout.channel,
             reference: checkout.reference,
             tx_ref: checkout.reference,
             order_number: order.number,
@@ -469,7 +509,7 @@ export function createAppServer({ dbPath, dexpayConfig } = {}) {
           });
         } catch (err) {
           return sendJson(res, 502, {
-            error: err?.message || 'Impossible de relancer le paiement Wave.'
+            error: err?.message || 'Impossible de relancer le paiement.'
           });
         }
       }

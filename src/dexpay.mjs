@@ -3,6 +3,37 @@ import crypto from 'node:crypto';
 const DEXPAY_LIVE_BASE = 'https://api.dexpay.africa/api/v1';
 const DEXPAY_SANDBOX_BASE = 'https://api-sandbox.dexpay.africa/api/v1';
 const FETCH_TIMEOUT_MS = 20000;
+const PROVIDERS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+const providersCache = new Map();
+
+export const DEXPAY_CHECKOUT_METHODS = {
+  Wave: { label: 'Wave', channel: 'mobile_money', operatorKey: 'wave', defaultShortName: 'WAVE_SN' },
+  'Orange Money': {
+    label: 'Orange Money',
+    channel: 'mobile_money',
+    operatorKey: 'orange',
+    defaultShortName: 'ORANGE_SN'
+  },
+  'Free Money': {
+    label: 'Free Money',
+    channel: 'mobile_money',
+    operatorKey: 'free',
+    defaultShortName: 'FREE_SN'
+  },
+  'Carte bancaire': {
+    label: 'Carte bancaire',
+    channel: 'card',
+    operatorKey: 'card',
+    defaultShortName: ''
+  },
+  DexPay: { label: 'Wave', channel: 'mobile_money', operatorKey: 'wave', defaultShortName: 'WAVE_SN' }
+};
+
+export function resolveCheckoutMethodMeta(rawMethod) {
+  const key = String(rawMethod || '').trim();
+  return DEXPAY_CHECKOUT_METHODS[key] || null;
+}
 
 export function getDexpayConfig(overrides = {}) {
   const overrideEnv = overrides && typeof overrides.env === 'string' ? overrides.env.trim().toLowerCase() : '';
@@ -53,15 +84,17 @@ export function getDexpayConfig(overrides = {}) {
   };
 }
 
-export function formatSenegalWavePhone(raw) {
+export function formatSenegalPhone(raw) {
   const trimmed = String(raw || '').trim();
   const digits = trimmed.replace(/\D/g, '');
   if (!digits) return '';
   if (digits.length === 9) return `+221${digits}`;
   if (digits.startsWith('00221') && digits.length === 14) return `+${digits.slice(2)}`;
   if (digits.startsWith('221') && digits.length === 12) return `+${digits}`;
-  return trimmed.startsWith('+') ? `+${digits}` : `+${digits}`;
+  return `+${digits}`;
 }
+
+export const formatSenegalWavePhone = formatSenegalPhone;
 
 export function buildDexpayReference(orderNumber, uniqueSuffix = Date.now()) {
   const cleanNum = String(orderNumber || 'DZ221').replace(/[^A-Za-z0-9_-]/g, '');
@@ -149,31 +182,122 @@ function sanitizeGatewayErrorMessage(rawMessage, fallback) {
   return rawMessage.trim();
 }
 
+async function resolvePaymentProviderShortName(cfg, methodMeta) {
+  const cacheKey = `${cfg.apiBaseUrl}:${cfg.apiKey.slice(0, 12)}`;
+  let list = null;
+  const cached = providersCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < PROVIDERS_CACHE_TTL_MS) {
+    list = cached.list;
+  } else {
+    try {
+      const res = await fetch(`${cfg.apiBaseUrl}/payment-providers`, {
+        method: 'GET',
+        headers: buildAuthHeaders(cfg),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const unwrapped = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : null;
+        if (unwrapped) {
+          list = unwrapped;
+          providersCache.set(cacheKey, { at: Date.now(), list });
+        }
+      }
+    } catch {
+      // Fallback sur defaultShortName si la liste des providers n'est pas joignable
+    }
+  }
+
+  if (Array.isArray(list) && list.length > 0) {
+    const candidates = list.filter((p) => {
+      if (p?.provider_status && p.provider_status !== 'active') return false;
+      const country = String(p?.provider_country || '').toUpperCase();
+      if (country && country !== 'SN' && country !== 'GLOBAL') return false;
+      const pType = String(p?.provider_type || '').toLowerCase();
+      if (pType && pType !== methodMeta.channel) return false;
+      return true;
+    });
+
+    const matcher =
+      methodMeta.operatorKey === 'wave'
+        ? /wave/i
+        : methodMeta.operatorKey === 'orange'
+          ? /orange|\bom\b/i
+          : methodMeta.operatorKey === 'free'
+            ? /free|mixx|yas/i
+            : /card|visa|master/i;
+
+    const hit =
+      candidates.find(
+        (p) =>
+          matcher.test(String(p?.provider_short_name || '')) ||
+          matcher.test(String(p?.provider_name || ''))
+      ) || (methodMeta.channel === 'card' ? candidates[0] : null);
+
+    if (hit?.provider_short_name) {
+      return String(hit.provider_short_name);
+    }
+  }
+
+  return methodMeta.defaultShortName || '';
+}
+
 export async function createDexpayCheckout(
-  { order, customer, successUrl, failureUrl, webhookUrl, reference },
+  {
+    order,
+    customer,
+    paymentMethod = 'Wave',
+    debitPhone = '',
+    cardHolder = '',
+    successUrl,
+    failureUrl,
+    webhookUrl,
+    reference
+  },
   overrides = {}
 ) {
   const cfg = getDexpayConfig(overrides);
   if (!cfg.configured) {
-    throw new Error('Le service de paiement Wave est temporairement indisponible.');
+    throw new Error('Le service de paiement est temporairement indisponible.');
   }
 
+  const methodMeta = resolveCheckoutMethodMeta(paymentMethod) || DEXPAY_CHECKOUT_METHODS.Wave;
   const usedRef = reference || buildDexpayReference(order.number);
+  const formattedPhone = formatSenegalPhone(debitPhone || customer?.phone || '');
+  const payerName = String(
+    (methodMeta.channel === 'card' && cardHolder ? cardHolder : customer?.name) ||
+      'Client DRIP ZONE 221'
+  ).trim();
+  const payerEmail = String(customer?.email || '').trim();
 
   if (cfg.env === 'mock') {
     if (typeof overrides?.mockCreate === 'function') {
-      return overrides.mockCreate({ order, customer, successUrl, failureUrl, webhookUrl, reference: usedRef });
+      return overrides.mockCreate({
+        order,
+        customer,
+        paymentMethod: methodMeta.label,
+        debitPhone: formattedPhone,
+        cardHolder: payerName,
+        successUrl,
+        failureUrl,
+        webhookUrl,
+        reference: usedRef
+      });
     }
+    const mockUrl = `https://checkout.dexpay.africa/pay/mock-${encodeURIComponent(usedRef)}?method=${encodeURIComponent(methodMeta.operatorKey)}`;
     return {
-      paymentUrl: `https://checkout.dexpay.africa/pay/mock-${encodeURIComponent(usedRef)}`,
+      paymentUrl: mockUrl,
+      fallbackPaymentUrl: mockUrl,
+      directPush: false,
+      channel: methodMeta.channel,
+      operator: methodMeta.operatorKey,
       reference: usedRef,
       sessionId: `sess_mock_${usedRef}`,
       env: 'mock'
     };
   }
 
-  const formattedPhone = formatSenegalWavePhone(customer?.phone || '');
-  const payload = {
+  const sessionPayload = {
     reference: usedRef,
     item_name: `Commande ${order.number} — DRIP ZONE 221`,
     amount: Math.round(Number(order.total)),
@@ -183,12 +307,15 @@ export async function createDexpayCheckout(
     failure_url: failureUrl,
     webhook_url: webhookUrl,
     customer: {
-      name: String(customer?.name || 'Client DRIP ZONE 221').trim(),
-      email: String(customer?.email || '').trim(),
+      name: payerName,
+      email: payerEmail,
       ...(formattedPhone ? { phone: formattedPhone } : {})
     },
     metadata: {
       order_number: String(order.number || ''),
+      payment_method: methodMeta.label,
+      payment_channel: methodMeta.channel,
+      debit_phone: formattedPhone,
       delivery_zone: String(order.delivery_zone || ''),
       mode: cfg.env
     }
@@ -199,7 +326,7 @@ export async function createDexpayCheckout(
     response = await fetch(`${cfg.apiBaseUrl}/checkout-sessions`, {
       method: 'POST',
       headers: buildAuthHeaders(cfg),
-      body: JSON.stringify(payload),
+      body: JSON.stringify(sessionPayload),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
     });
   } catch {
@@ -214,13 +341,13 @@ export async function createDexpayCheckout(
   }
 
   const session = json?.data && typeof json.data === 'object' ? json.data : json;
-  const link = String(
+  const sessionUrl = String(
     (cfg.env === 'sandbox'
       ? session?.sandbox_payment_url || session?.payment_url
       : session?.payment_url) || ''
   ).trim();
 
-  if (!response.ok || !link.startsWith('https://')) {
+  if (!response.ok || !sessionUrl.startsWith('https://')) {
     const safeMsg = sanitizeGatewayErrorMessage(
       json?.message || json?.error,
       'Initialisation de la session de paiement refusée.'
@@ -228,9 +355,73 @@ export async function createDexpayCheckout(
     throw new Error(safeMsg);
   }
 
+  const sessionRef = String(session?.reference || usedRef).trim();
+
+  // Tentative de débit direct sur l'opérateur choisi (numéro Mobile Money saisi ou provider Carte 3DS)
+  const operatorShortName = await resolvePaymentProviderShortName(cfg, methodMeta);
+  if (operatorShortName && (methodMeta.channel === 'card' || formattedPhone)) {
+    try {
+      const attRes = await fetch(
+        `${cfg.apiBaseUrl}/checkout-sessions/${encodeURIComponent(sessionRef)}/transaction-attempt`,
+        {
+          method: 'POST',
+          headers: buildAuthHeaders(cfg),
+          body: JSON.stringify({
+            payment_method: methodMeta.channel,
+            operator: operatorShortName,
+            countryISO: 'SN',
+            customer: {
+              name: payerName,
+              email: payerEmail,
+              phone: formattedPhone
+            }
+          }),
+          signal: AbortSignal.timeout(12000)
+        }
+      );
+      if (attRes.ok) {
+        const attJson = await attRes.json().catch(() => null);
+        const attempt = attJson?.data && typeof attJson.data === 'object' ? attJson.data : attJson;
+        if (attempt && typeof attempt === 'object') {
+          const directUrl = String(attempt.cashout_url || attempt.payment_url || '').trim();
+          if (directUrl.startsWith('https://')) {
+            return {
+              paymentUrl: directUrl,
+              fallbackPaymentUrl: sessionUrl,
+              directPush: false,
+              channel: methodMeta.channel,
+              operator: String(attempt.operator || operatorShortName),
+              reference: sessionRef,
+              sessionId: String(attempt.transaction_id || attempt.id || session?.id || ''),
+              env: cfg.env
+            };
+          }
+          if (attempt.cashout_url === null && (attempt.id || attempt.transaction_id)) {
+            return {
+              paymentUrl: null,
+              fallbackPaymentUrl: sessionUrl,
+              directPush: true,
+              channel: methodMeta.channel,
+              operator: String(attempt.operator || operatorShortName),
+              reference: sessionRef,
+              sessionId: String(attempt.transaction_id || attempt.id || session?.id || ''),
+              env: cfg.env
+            };
+          }
+        }
+      }
+    } catch {
+      // Fallback transparent sur la page hébergée DexPay (sessionUrl)
+    }
+  }
+
   return {
-    paymentUrl: link,
-    reference: String(session?.reference || usedRef).trim(),
+    paymentUrl: sessionUrl,
+    fallbackPaymentUrl: sessionUrl,
+    directPush: false,
+    channel: methodMeta.channel,
+    operator: operatorShortName || methodMeta.operatorKey,
+    reference: sessionRef,
     sessionId: session?.id ? String(session.id) : '',
     env: cfg.env
   };
@@ -278,35 +469,36 @@ export async function verifyDexpaySession({ reference, sessionId }, overrides = 
     };
   }
 
-  let endpoint = '';
+  const endpoints = [];
   if (cleanRef) {
-    endpoint = `${cfg.apiBaseUrl}/checkout-sessions/reference/${encodeURIComponent(cleanRef)}`;
+    endpoints.push(`${cfg.apiBaseUrl}/checkout-sessions/${encodeURIComponent(cleanRef)}`);
+    endpoints.push(`${cfg.apiBaseUrl}/checkout-sessions/reference/${encodeURIComponent(cleanRef)}`);
   } else if (cleanId && /^[A-Za-z0-9_-]{1,80}$/.test(cleanId)) {
-    endpoint = `${cfg.apiBaseUrl}/checkout-sessions/${encodeURIComponent(cleanId)}`;
+    endpoints.push(`${cfg.apiBaseUrl}/checkout-sessions/${encodeURIComponent(cleanId)}`);
   } else {
     throw new Error('Référence de session DexPay manquante.');
   }
 
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'GET',
-      headers: buildAuthHeaders(cfg),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-    });
-  } catch {
-    throw new Error('Impossible de vérifier la transaction auprès de DexPay.');
-  }
-
+  let response = null;
   let json = null;
-  try {
-    json = await response.json();
-  } catch {
-    json = null;
+  for (let i = 0; i < endpoints.length; i++) {
+    try {
+      response = await fetch(endpoints[i], {
+        method: 'GET',
+        headers: buildAuthHeaders(cfg),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+      });
+    } catch {
+      throw new Error('Impossible de vérifier la transaction auprès de DexPay.');
+    }
+    json = await response.json().catch(() => null);
+    if (response.status !== 404 || i === endpoints.length - 1) {
+      break;
+    }
   }
 
   const session = json?.data && typeof json.data === 'object' ? json.data : json;
-  if (!response.ok || !session || typeof session !== 'object') {
+  if (!response?.ok || !session || typeof session !== 'object') {
     const safeMsg = sanitizeGatewayErrorMessage(
       json?.message || json?.error,
       'Session de paiement introuvable ou non vérifiable.'
@@ -375,7 +567,7 @@ export async function createDexpayPayout(
     throw new Error('Versement indisponible : passerelle DexPay non configurée.');
   }
 
-  const destPhone = formatSenegalWavePhone(phone);
+  const destPhone = formatSenegalPhone(phone);
   if (destPhone.replace(/\D/g, '').length < 11) {
     throw new Error('Numéro Wave propriétaire invalide.');
   }
